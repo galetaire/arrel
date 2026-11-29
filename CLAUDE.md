@@ -23,7 +23,7 @@ dependency-free Node 22 server, `lib/source.js` request-source check, an
 first), image tag = app version. Knot DNS is the family's first deliberate
 dependency (authoritative DNSSEC is security-critical: no hand-written signer).
 
-## State: v0.1.1 (29 Nov 2026), on GitHub (galetaire/arrel)
+## State: v0.1.2 (29 Nov 2026), on GitHub (galetaire/arrel)
 
 - App id `arrel-dns`, store id `arrel`, image `ghcr.io/galetaire/arrel`.
 - Two modes (Connection): `router` (ns1 public at the home IP, router forward
@@ -36,9 +36,12 @@ dependency (authoritative DNSSEC is security-critical: no hand-written signer).
 - Pages: Overview, Connection (IPs, import server, resolver, router),
   Public server (ns2 kit), Knot log, and per name: records, import/compare,
   checks, key (DS, DNSKEY, backup), on chain (GLUE4 + DS, first/second update).
-- Colours: olive accent (#4E6B26 light with white text, #A8C97A dark with dark
-  text), sidebar #1C211A / #0B0E0A. Icon `arrel-dns/arrel.svg` (sprout and
-  roots), copied to `docker/web/public/icon.svg`. Theme via `public/theme.js`
+- Colours, from the logo: olive accent (#4E6B26 light with white text, the
+  logo's #A8C97A dark with dark text), sidebar #1C211A (the logo's dark) /
+  #0B0E0A, soil #955C17 (dark mode #C27C33) as the current-section marker.
+  Store icon `arrel-dns/arrel.svg` (the owner's logo: sprout and roots, a
+  PNG inside an SVG); the pages use a 256 px PNG of it,
+  `docker/web/public/icon.png` (regenerate it when the logo changes). Theme via `public/theme.js`
   (`arrel-theme` in localStorage, else the system setting); CSP forbids inline
   scripts and style attributes.
 

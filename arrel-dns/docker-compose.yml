@@ -10,7 +10,7 @@ services:
   # Web UI + Knot DNS. Knot runs as a child of the web server, in the same
   # container, so its control socket (and the keys) never leave it.
   server:
-    image: ghcr.io/galetaire/arrel:0.1.1
+    image: ghcr.io/galetaire/arrel:0.1.2
     restart: on-failure
     stop_grace_period: 20s
     environment:

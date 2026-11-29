@@ -40,6 +40,7 @@
   --side-active: #2c3328;
   --side-panel: #252b22;
   --side-border: #3a4236;
+  --soil: #955c17;
   --dot-ok: #5fd39a;
   --dot-warn: #f0b84e;
   --dot-fail: #ff8a7a;
@@ -79,6 +80,7 @@
   --side-active: #23272c;
   --side-panel: #181b1f;
   --side-border: #2c3036;
+  --soil: #c27c33;
   color-scheme: dark;
 }
 
@@ -127,7 +129,7 @@ svg.icon { width: 1.1em; height: 1.1em; flex: none; fill: none; stroke: currentC
   color: #c9cdd2; text-decoration: none; font-weight: 500;
 }
 .side-link:hover { color: #fff; background: var(--side-panel); }
-.side-link[aria-current="page"] { background: var(--side-active); color: #fff; font-weight: 600; }
+.side-link[aria-current="page"] { background: var(--side-active); color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 var(--soil); }
 
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; }
 .side-label { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--side-muted); }
