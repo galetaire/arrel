@@ -464,3 +464,15 @@ pre.code {
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ink-text); }
 ol.plain { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }
+
+/* ---------- records from apps ---------- */
+
+.attention-card { border-color: var(--warn-border); background: var(--warn-soft); }
+.pending-item { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+  padding: 12px 0; border-top: 1px solid var(--warn-border); }
+.pending-main { min-width: 0; flex: 1 1 260px; }
+.pending-main .pill { margin-left: 6px; border: 1px solid var(--warn-border); background: var(--card); }
+.small-pill { font-size: 11px; padding: 1px 7px; vertical-align: 1px; background: var(--accent-soft); color: var(--link); }
+.app-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 12px 0; border-top: 1px solid var(--border); }
+.pair-code { padding: 12px; border-radius: 10px; background: var(--subtle); margin-bottom: 8px; }

@@ -121,7 +121,8 @@ those limits.
 ## Out of scope for v0.1 (v0.2 and later)
 
 - Clau and Castell publishing their records into Arrel automatically (A,
-  TLSA, `_idmanager`, `_auth`, `_nostr`) instead of copying them.
+  TLSA, `_idmanager`, `_auth`, `_nostr`) instead of copying them. (Clau: done
+  in v0.2.0, below.)
 - Several VPSes, IPv6 glue, key rollover of the KSK/CSK.
 - Serving names without a home connection at all (hidden primary).
 
@@ -182,6 +183,24 @@ Arrel needs a router port, the answer became a second mode (DESIGN had put
 | Same VPS as Castell | Yes: Castell's proxy uses TCP 443, ns2 port 53 | One server; its outage already takes the sites down |
 | Trade-off | One public nameserver | Accepted for a private home IP; a second public ns would need a second server |
 | Tests | `MODE=tunnel test/e2e/run.sh`: an internal Docker network as the tailnet; ns2 must transfer from ns1's tunnel address; only ns2 in the zone; validation from ns2 and from ns1 alone; NOTIFY+IXFR over the tunnel. Unit tests for both configs, the zone, the chain plan and the kit | Both modes run in the workflow |
+
+### v0.2.0: Clau publishes its records (29 Nov 2026)
+
+Decided with the owner: Clau's records reach Arrel with a pairing code, and a
+new passkey waits for approval in Arrel.
+
+| Point | Decision | Why |
+|---|---|---|
+| Approval | `_idmanager` and `_nostr` live at once; `<prefix>._auth` **pending** until approved on the name's page in Arrel; removals at once | A passkey signs in as the owner, and Clau's page that makes them is public: anyone can make one. Approval in Arrel (behind the Umbrel login, holder of the key) means a broken-into Clau can only suggest. `_idmanager` and `_nostr` are set from Clau's setup page, behind the Umbrel login; a broken-into Clau already holds the Nostr key |
+| Recognising a passkey | Arrel and Clau's page both show the first 8 characters of its credential ID | The owner approves only the code their own device showed |
+| Channel | A second listener in Arrel, `ARREL_APP_PORT` 3001, **not published on the host**; Clau calls `http://arrel-dns_server_1:3001` over umbrelOS's shared app network | No port opened; the UI's source check (only Umbrel's gateway) stays as it is |
+| Pairing | Arrel makes a code (`arrel1_` + 32 random bytes), shows it once, stores its SHA-256; Clau stores the code (never shown back). New code or Unpair revokes | Both sides are behind the Umbrel login; nothing in the code is guessable |
+| Scope | Per app, fixed owner patterns, TXT only: Clau `_idmanager`, `_nostr`, `^[0-9a-f]{16}\._auth$`. Never A, NS, DS or another owner | The code can't touch the delegation or other apps' records |
+| API | `GET /v1/zones`; `PUT /v1/zones/<zone>/records/<owner>` {value} ("this owner should hold this value": replaces for `_idmanager`/`_nostr`, adds a suggestion for `_auth`); `POST …/<owner>/remove` | Idempotent: sending the same thing twice changes nothing |
+| Limits | 10 pending per zone (oldest dropped), 7-day expiry; Clau's public endpoint sends at most 20 an hour and only well-formed records whose fingerprint matches their key | A stranger can't flood the list |
+| Where records live | Ordinary records in `state.json` marked `source: 'clau'` ("from Clau" in the table), editable like any other; pending ones in `zone.pending`, never in the zone file | One place for records |
+| Names | Only names that are zones in Arrel (top-level Handshake names); others fall back to copying | Arrel serves whole zones |
+| Tests | `test/apps.test.js` (scope, pending, cap, expiry, removal), API tests with a real knotd, `test/e2e/clau.sh` with both real images and their Umbrel container names | Clau has its own test against a stand-in Arrel |
 
 Not done in v0.1 (see README "Known limits"): catalog zones so ns2 picks up
 new names by itself, IPv6 glue, a restore button, several ns2s.

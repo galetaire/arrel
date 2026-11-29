@@ -22,6 +22,27 @@ try {
 const WEB_PORT = 13000 + Math.floor(Math.random() * 1000);
 const DNS_PORT = 15000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${WEB_PORT}`;
+const APP_PORT = 14000 + Math.floor(Math.random() * 1000);
+
+// As a paired app (Clau) calls Arrel
+async function appCall(code, method, url, body) {
+  const res = await fetch(`http://127.0.0.1:${APP_PORT}${url}`, {
+    method,
+    headers: {...(code ? {Authorization: `Bearer ${code}`} : {}), ...(body ? {'Content-Type': 'application/json'} : {})},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return {status: res.status, json: await res.json()};
+}
+
+async function waitFor(fn) {
+  let last;
+  for (let i = 0; i < 40; i++) {
+    last = await fn();
+    if (last) return last;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return last;
+}
 const NS1 = {host: '127.0.0.1', port: DNS_PORT};
 
 async function call(method, url, body, headers = {'X-Arrel': '1'}) {
@@ -45,7 +66,7 @@ test('API with Knot', {skip: !haveKnot && 'Knot is not installed here'}, async t
   const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: {
       ...process.env, PORT: String(WEB_PORT), ARREL_DATA: dataDir, ARREL_KNOT_PORT: String(DNS_PORT),
-      ARREL_KNOT_RUNDIR: path.join(dataDir, 'run'), ARREL_RESOLVER: '127.0.0.1:9',
+      ARREL_KNOT_RUNDIR: path.join(dataDir, 'run'), ARREL_RESOLVER: '127.0.0.1:9', ARREL_APP_PORT: String(APP_PORT),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -196,6 +217,76 @@ test('API with Knot', {skip: !haveKnot && 'Knot is not installed here'}, async t
     const again = await call('POST', '/api/zones', {name: 'galetaire'});
     assert.strictEqual(again.status, 200, again.text);
     assert.deepStrictEqual(again.json.ds[0], ds);
+  });
+
+  await t.test('Clau publishes its records once paired; a passkey waits for approval', async () => {
+    assert.strictEqual((await appCall(null, 'GET', '/v1/zones')).status, 401);
+    assert.strictEqual((await appCall('arrel1_wrong', 'GET', '/v1/zones')).status, 401);
+    // Pairing needs the Umbrel side (X-Arrel, trusted source)
+    assert.strictEqual((await call('POST', '/api/apps/clau/pair', null, {})).status, 403);
+    const {code} = (await call('POST', '/api/apps/clau/pair')).json;
+    assert.match(code, /^arrel1_/);
+    assert.doesNotMatch(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8'), new RegExp(code), 'only a hash is stored');
+
+    const zones = await appCall(code, 'GET', '/v1/zones');
+    assert.strictEqual(zones.status, 200);
+    assert.deepStrictEqual(zones.json.zones.map(z => z.name), ['galetaire']);
+
+    // _idmanager: live at once, served signed
+    const idm = await appCall(code, 'PUT', '/v1/zones/galetaire/records/_idmanager', {value: 'v=0;url=https://id.galetaire'});
+    assert.strictEqual(idm.status, 200, JSON.stringify(idm.json));
+    assert.strictEqual(idm.json.status, 'live');
+    const served = await waitFor(async () => {
+      const a = await dig.query(NS1, '_idmanager.galetaire.', 'TXT', {dnssec: true});
+      return a.answers.some(x => x.type === 'TXT') && a;
+    });
+    assert.ok(served.answers.some(x => x.type === 'RRSIG'), '_idmanager is signed');
+
+    // Outside Clau's names: refused
+    for (const owner of ['www', '@', 'ns2', '_443._tcp']) {
+      const bad = await appCall(code, 'PUT', `/v1/zones/galetaire/records/${owner}`, {value: 'x'});
+      assert.strictEqual(bad.status, 400, owner);
+    }
+
+    // A passkey: pending, not served, until approved in Arrel
+    const owner = '0123456789abcdef._auth';
+    const value = `v=0;fingerprint=${'cd'.repeat(32)};keyId=XyZ12345abc=;pubKey=MFkwEwYHKoZIzj0CAQ==`;
+    const sent = await appCall(code, 'PUT', `/v1/zones/galetaire/records/${owner}`, {value});
+    assert.strictEqual(sent.json.status, 'pending');
+    assert.strictEqual((await dig.query(NS1, `${owner}.galetaire.`, 'TXT')).answers.length, 0, 'not served yet');
+    const state = (await call('GET', '/api/state')).json;
+    assert.strictEqual(state.zones[0].pendingCount, 1);
+    assert.deepStrictEqual(state.apps.map(a => [a.id, a.paired]), [['clau', true]]);
+    const zone = (await call('GET', '/api/zones/galetaire')).json;
+    assert.strictEqual(zone.pending[0].label, 'XyZ12345');
+    assert.strictEqual(zone.pending[0].what, 'passkey');
+    // Approving needs the Umbrel side too
+    assert.strictEqual((await call('POST', `/api/zones/galetaire/pending/${zone.pending[0].id}/approve`, null, {})).status, 403);
+    assert.strictEqual((await call('POST', `/api/zones/galetaire/pending/${zone.pending[0].id}/approve`)).status, 200);
+    const live = await waitFor(async () => {
+      const a = await dig.query(NS1, `${owner}.galetaire.`, 'TXT');
+      return a.answers.length && a;
+    });
+    assert.strictEqual(live.answers[0].data, `"${value}"`);
+    assert.deepStrictEqual((await appCall(code, 'GET', '/v1/zones')).json.zones[0].records.map(r => [r.owner, r.status]),
+      [['_idmanager', 'live'], [owner, 'live']]);
+
+    // Rejecting
+    await appCall(code, 'PUT', `/v1/zones/galetaire/records/${owner}`, {value: value.replace('cd'.repeat(32), 'ef'.repeat(32))});
+    const again = (await call('GET', '/api/zones/galetaire')).json.pending[0];
+    assert.strictEqual((await call('DELETE', `/api/zones/galetaire/pending/${again.id}`)).status, 200);
+    assert.strictEqual((await call('GET', '/api/zones/galetaire')).json.pending.length, 0);
+
+    // Removing a passkey needs no approval
+    assert.strictEqual((await appCall(code, 'POST', `/v1/zones/galetaire/records/${owner}/remove`, {value})).status, 200);
+    assert.ok(await waitFor(async () => (await dig.query(NS1, `${owner}.galetaire.`, 'TXT')).answers.length === 0));
+
+    // A new code replaces the old one; unpairing stops it
+    const {code: second} = (await call('POST', '/api/apps/clau/pair')).json;
+    assert.strictEqual((await appCall(code, 'GET', '/v1/zones')).status, 401);
+    assert.strictEqual((await appCall(second, 'GET', '/v1/zones')).status, 200);
+    await call('DELETE', '/api/apps/clau');
+    assert.strictEqual((await appCall(second, 'GET', '/v1/zones')).status, 401);
   });
 
   await t.test('switching to a Tailscale tunnel makes ns1 a hidden primary', async () => {
