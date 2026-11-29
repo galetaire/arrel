@@ -197,4 +197,26 @@ test('API with Knot', {skip: !haveKnot && 'Knot is not installed here'}, async t
     assert.strictEqual(again.status, 200, again.text);
     assert.deepStrictEqual(again.json.ds[0], ds);
   });
+
+  await t.test('switching to a Tailscale tunnel makes ns1 a hidden primary', async () => {
+    const bad = await call('PUT', '/api/settings', {reach: 'tunnel', umbrelTunnelIp: 'nope'});
+    assert.strictEqual(bad.status, 400);
+    const res = await call('PUT', '/api/settings', {reach: 'tunnel', umbrelTunnelIp: '100.64.1.10', vpsTunnelIp: '100.64.1.20'});
+    assert.strictEqual(res.status, 200, res.text);
+    let ns;
+    for (let i = 0; i < 40; i++) {
+      ns = await dig.query(NS1, 'galetaire.', 'NS');
+      if (ns.answers.length === 1) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    assert.deepStrictEqual(ns.answers.map(a => a.data), ['ns2.galetaire.']);
+    assert.strictEqual((await dig.query(NS1, 'ns1.galetaire.', 'A')).status, 'NXDOMAIN');
+    const zone = (await call('GET', '/api/zones/galetaire')).json;
+    assert.deepStrictEqual(zone.chain.final.map(r => r.type), ['GLUE4', 'DS']);
+    const kit = (await call('GET', '/api/ns2')).json;
+    assert.strictEqual(kit.tunnel, true);
+    assert.match(kit.files['knot.conf'], /address: 100\.64\.1\.10@\d+/);
+    const checks = (await call('POST', '/api/zones/galetaire/checks')).json.checks;
+    assert.strictEqual(checks.find(c => c.id === 'ns1-public').status, 'skip');
+  });
 });

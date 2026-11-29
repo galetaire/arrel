@@ -163,3 +163,48 @@ test('ns2 kit needs both addresses and a zone', () => {
   assert.deepStrictEqual(Object.keys(built.files), ['docker-compose.yml', 'knot.conf', 'README.md']);
   assert.match(built.files['README.md'], /DNSStubListener=no/);
 });
+
+// Tailscale tunnel: no router forward, ns1 is a hidden primary
+const TUNNEL = {
+  ...STATE,
+  settings: {...STATE.settings, reach: 'tunnel', homeIp: '', umbrelTunnelIp: '100.64.1.10', vpsTunnelIp: '100.64.1.20', tunnelPort: 5354},
+};
+
+test('tunnel: transfers and NOTIFY over the tunnel addresses, both ways', () => {
+  const primary = knot.primaryConfig(TUNNEL, {dataDir: '/data', runDir: '/tmp/k'});
+  assert.match(primary, /- id: ns2\n {4}address: 100\.64\.1\.20@53/);
+  assert.match(primary, /- id: ns2-transfer\n {4}address: 100\.64\.1\.20\n/);
+  assert.doesNotMatch(primary, /198\.51\.100\.20/);
+  const secondary = knot.secondaryConfig(TUNNEL);
+  assert.match(secondary, /- id: ns1\n {4}address: 100\.64\.1\.10@5354/);
+  assert.match(secondary, /- id: ns1-notify\n {4}address: 100\.64\.1\.10\n/);
+  assert.match(secondary, /hidden primary/);
+  assert.doesNotMatch(secondary, /203\.0\.113\.7/);
+});
+
+test('Knot accepts the tunnel configurations', {skip: !haveKnot && 'Knot is not installed here'}, () => {
+  confCheck(knot.primaryConfig(TUNNEL, {dataDir: os.tmpdir(), runDir: os.tmpdir()}));
+  confCheck(knot.secondaryConfig(TUNNEL));
+});
+
+test('tunnel: only ns2 in the zone and on chain', () => {
+  const records = require('../lib/records');
+  const text = records.zoneFile('galetaire', TUNNEL.settings, []);
+  assert.match(text, /^@ SOA ns2 hostmaster 1 600 600 1209600 300$/m);
+  assert.match(text, /^@ NS ns2$/m);
+  assert.match(text, /^ns2 A 198\.51\.100\.20$/m);
+  assert.doesNotMatch(text, /ns1/);
+  const ours = [{keyTag: 1, algorithm: 13, digestType: 2, digest: 'cc'.repeat(32)}];
+  const plan = chain.plan('galetaire', TUNNEL.settings, ours, []);
+  assert.deepStrictEqual(plan.final.map(r => `${r.type} ${r.value}`), ['GLUE4 ns2.galetaire. 198.51.100.20', `DS 1 13 2 ${'cc'.repeat(32)}`]);
+  assert.deepStrictEqual(plan.missing, []);
+});
+
+test('tunnel: the kit needs both Tailscale addresses and lists the access rules', () => {
+  const gaps = kit.build({...TUNNEL, settings: {...TUNNEL.settings, umbrelTunnelIp: '', vpsTunnelIp: ''}}).missing;
+  assert.deepStrictEqual(gaps, ['this Umbrel\'s Tailscale address', 'the server\'s Tailscale address']);
+  const built = kit.build(TUNNEL);
+  assert.strictEqual(built.ready, true);
+  assert.match(built.files['README.md'], /"100\.64\.1\.10:5354"/);
+  assert.match(built.files['README.md'], /"100\.64\.1\.20:53"/);
+});

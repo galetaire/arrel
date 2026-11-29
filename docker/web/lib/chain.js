@@ -6,7 +6,7 @@
 // On Handshake a GLUE4 record is a delegation and its address in one: it
 // says "ns1.<name>. is a nameserver of <name>, at this IPv4". So the chain
 // needs no separate NS records for ns1/ns2 (Bob would publish them twice).
-const {nameservers} = require('./records');
+const {nameservers, isTunnel} = require('./records');
 const {sameDs, dsText} = require('./dnssec');
 
 // keepDs: DS records found on chain that aren't Arrel's (Yeil's, during a move)
@@ -45,7 +45,7 @@ function plan(zone, settings, ourDs, chainDs = []) {
     finalJson: hsdJson(final),
     firstJson: first && hsdJson(first),
     missing: [
-      !settings.homeIp && 'the home IP (ns1)',
+      !isTunnel(settings) && !settings.homeIp && 'the home IP (ns1)',
       !settings.vpsIp && 'the public server IP (ns2)',
       !ourDs.length && 'the key (Knot is still making it)',
     ].filter(Boolean),

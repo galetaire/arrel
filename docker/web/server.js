@@ -77,6 +77,13 @@ function optionalIp(input, label) {
   return ip;
 }
 
+// A tunnel address (Tailscale's are 100.64.0.0/10): any IPv4, private ones included
+function tunnelIp(input, label) {
+  const ip = String(input || '').trim();
+  if (ip && !IPV4_RE.test(ip)) throw new UserError(`${label} must be an IPv4 address, like 100.101.102.103 for Tailscale.`);
+  return ip;
+}
+
 // ---------- views ----------
 
 async function zoneSummary(zone, status, keys) {
@@ -207,17 +214,23 @@ route('PUT', /^\/api\/settings$/, async ({body}) => state.withLock(async () => {
   }
   const primaryPort = Number(body.primaryPort ?? current.settings.primaryPort);
   if (!Number.isInteger(primaryPort) || primaryPort < 1 || primaryPort > 65535) throw new UserError('The port must be from 1 to 65535.');
+  const reach = (body.reach ?? current.settings.reach) === 'tunnel' ? 'tunnel' : 'router';
   const settings = {
+    reach,
     homeIp: optionalIp(body.homeIp ?? current.settings.homeIp, 'The home IP'),
     vpsIp: optionalIp(body.vpsIp ?? current.settings.vpsIp, 'The server IP'),
     primaryPort,
+    umbrelTunnelIp: tunnelIp(body.umbrelTunnelIp ?? current.settings.umbrelTunnelIp, 'The Umbrel tunnel address'),
+    vpsTunnelIp: tunnelIp(body.vpsTunnelIp ?? current.settings.vpsTunnelIp, 'The server tunnel address'),
+    tunnelPort: current.settings.tunnelPort,
     importServer,
     resolver,
   };
-  if (settings.homeIp && settings.homeIp === settings.vpsIp) throw new UserError('ns1 and ns2 need different addresses: that is the point of ns2.');
+  if (reach === 'tunnel' && settings.umbrelTunnelIp && settings.umbrelTunnelIp === settings.vpsTunnelIp) throw new UserError('This Umbrel and the server need different tunnel addresses.');
+  if (reach === 'router' && settings.homeIp && settings.homeIp === settings.vpsIp) throw new UserError('ns1 and ns2 need different addresses: that is the point of ns2.');
   const next = {...current, settings};
   if (settings.vpsIp) state.ensureTsig(next);
-  // A new address changes every zone (ns1/ns2 A records)
+  // A new address or mode changes every zone (NS, ns1/ns2 A records)
   await apply(next);
   state.save(next);
   return settings;
@@ -227,7 +240,11 @@ route('POST', /^\/api\/zones$/, async ({body}) => state.withLock(async () => {
   const current = state.load();
   const name = records.normalizeZone(body.name);
   if (current.zones.some(z => z.name === name)) throw new UserError(`${name} is already in Arrel.`);
-  if (!current.settings.homeIp) throw new UserError('Enter your home IP in Connection first: ns1\'s address goes into the zone.');
+  if (records.isTunnel(current.settings)) {
+    if (!current.settings.vpsIp) throw new UserError('Enter the server public IP in Connection first: with a tunnel, ns2 is the only public nameserver of the zone.');
+  } else if (!current.settings.homeIp) {
+    throw new UserError('Enter your home IP in Connection first: the address of ns1 goes into the zone.');
+  }
   const zone = {name, created: new Date().toISOString(), records: []};
   const next = {...current, zones: [...current.zones, zone]};
   await apply(next, {changedZones: [name]});
@@ -388,7 +405,8 @@ route('GET', /^\/api\/zones\/([^/]+)\/key-backup$/, async ({params, res}) => {
 route('GET', /^\/api\/ns2$/, async () => {
   const current = state.load();
   const built = kit.build(current);
-  return {...built, image: knot.SECONDARY_IMAGE, homeIp: current.settings.homeIp, vpsIp: current.settings.vpsIp, primaryPort: current.settings.primaryPort};
+  const {primary, tunnel} = records.links(current.settings);
+  return {...built, image: knot.SECONDARY_IMAGE, tunnel, primary, vpsIp: current.settings.vpsIp, vpsTunnelIp: current.settings.vpsTunnelIp};
 });
 
 route('GET', /^\/api\/ns2\/download\/(compose|conf|readme)$/, async ({params, res}) => {

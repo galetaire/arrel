@@ -24,8 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit and API tests
         run: test/run-in-docker.sh
-      - name: End-to-end test
+      - name: End-to-end test (router forward)
         run: SKIP_BUILD=1 test/e2e/run.sh
+      - name: End-to-end test (Tailscale tunnel, hidden primary)
+        run: SKIP_BUILD=1 MODE=tunnel test/e2e/run.sh
 
   resolve:
     runs-on: ubuntu-latest

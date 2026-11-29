@@ -10,7 +10,7 @@ services:
   # Web UI + Knot DNS. Knot runs as a child of the web server, in the same
   # container, so its control socket (and the keys) never leave it.
   server:
-    image: ghcr.io/galetaire/arrel:0.1.0
+    image: ghcr.io/galetaire/arrel:0.1.1
     restart: on-failure
     stop_grace_period: 20s
     environment:
@@ -27,8 +27,9 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       # ns1: Knot, authoritative only (it never recurses, so this is not an
-      # open resolver). Forward external UDP and TCP port 53 on your router to
-      # <Umbrel LAN IP>:5354. Port 53 on the Umbrel itself stays Dit's.
+      # open resolver). Either forward external UDP and TCP port 53 on your
+      # router to <Umbrel LAN IP>:5354, or forward nothing and let ns2 reach
+      # it over Tailscale at <Umbrel 100.x>:5354. Port 53 on the Umbrel itself stays Dit's.
       - "5354:5354/udp"
       - "5354:5354/tcp"
     volumes:

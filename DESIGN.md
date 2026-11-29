@@ -166,5 +166,22 @@ As written before the build; each is settled in the next section.
 | Addresses | Home and VPS IPs must be public IPv4s (private ones refused) | They go on chain; a LAN address there would break the name |
 | Tests | 32 unit/API tests (with a real knotd in the image) and `test/e2e/run.sh`: Arrel as ns1, ns2 from Arrel's own downloaded kit, unbound resolvers whose only trust anchor is Arrel's DS (ns2 alone, ns1 alone, a wrong DS), NOTIFY/IXFR of a change | Both run in the GitHub workflow before the image is built |
 
+### v0.1.1: hidden primary over Tailscale (29 Nov 2026)
+
+The owner already runs a VPS in front of Castell, reached over Tailscale so
+the router forwards nothing and the home IP stays private. Asked whether
+Arrel needs a router port, the answer became a second mode (DESIGN had put
+"hidden primary" out of scope for v0.1; it turned out to be small):
+
+| Point | Decision | Why |
+|---|---|---|
+| Mode | `settings.reach`: `router` (as before) or `tunnel` | Same words as Castell's Connection page |
+| Zone and chain | In `tunnel`, only ns2 is in the NS set, has an A record and goes on chain (GLUE4 ns2 + DS); SOA MNAME is ns2 | The home IP is never published. ns1 answers only ns2 (it would answer anyone reaching 5354, but nothing on the internet can) |
+| Links | ns2 copies from `<Umbrel 100.x>:5354` (the published host port), NOTIFY goes to `<VPS 100.x>:53`; the transfer ACL and NOTIFY ACL use the 100.x addresses; TSIG as before | umbrelOS's Tailscale app is kernel TUN on the host network (checked in getumbrel/umbrel-apps), so 100.x reaches the published port and container traffic is masqueraded out of tailscale0 |
+| Fallback | SOA refresh 600 s in `tunnel` (3600 in `router`) | If NOTIFY can't leave through the tunnel, ns2 still catches up within 10 minutes |
+| Same VPS as Castell | Yes: Castell's proxy uses TCP 443, ns2 port 53 | One server; its outage already takes the sites down |
+| Trade-off | One public nameserver | Accepted for a private home IP; a second public ns would need a second server |
+| Tests | `MODE=tunnel test/e2e/run.sh`: an internal Docker network as the tailnet; ns2 must transfer from ns1's tunnel address; only ns2 in the zone; validation from ns2 and from ns1 alone; NOTIFY+IXFR over the tunnel. Unit tests for both configs, the zone, the chain plan and the kit | Both modes run in the workflow |
+
 Not done in v0.1 (see README "Known limits"): catalog zones so ns2 picks up
 new names by itself, IPv6 glue, a restore button, several ns2s.

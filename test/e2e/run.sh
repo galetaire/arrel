@@ -4,7 +4,11 @@
 # (unbound) accept it with only the DS Arrel shows as trust anchor, from each
 # nameserver alone. A wrong DS must fail. A change must reach ns2 by NOTIFY.
 #
-# Needs Docker. Run from the repository root:  test/e2e/run.sh
+# MODE=router (default): ns2 copies from ns1's public address (the router
+# forward). MODE=tunnel: ns1 is a hidden primary, ns2 copies over a second
+# network standing in for Tailscale, and only ns2 is in the zone and on chain.
+#
+# Needs Docker. Run from the repository root:  test/e2e/run.sh  (or MODE=tunnel test/e2e/run.sh)
 # (builds ghcr.io/galetaire/arrel:<version> first unless SKIP_BUILD=1)
 set -eu
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows: don't rewrite container paths
@@ -18,6 +22,12 @@ SUBNET=10.53.0.0/24
 NS1_IP=10.53.0.10
 NS2_IP=10.53.0.20
 ZONE=arrele2e
+MODE="${MODE:-router}"
+# The "tailnet" for MODE=tunnel
+TUN_NET=arrel-e2e-tun
+TUN_SUBNET=10.54.0.0/24
+NS1_TUN=10.54.0.10
+NS2_TUN=10.54.0.20
 WEB=127.0.0.1:14753
 RUN="$ROOT/test/e2e/.run"
 hostpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
@@ -28,7 +38,7 @@ fail() { echo "  FAIL - $*"; echo "--- ns1 log"; docker logs --tail 40 e2e-ns1 2
 
 cleanup() {
   docker rm -f e2e-ns1 e2e-ns2 e2e-res-ns1 e2e-res-ns2 e2e-res-bad e2e-res-new >/dev/null 2>&1 || true
-  docker network rm "$NET" >/dev/null 2>&1 || true
+  docker network rm "$NET" "$TUN_NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 cleanup
@@ -36,6 +46,8 @@ rm -rf "$RUN" && mkdir -p "$RUN"
 
 [ "${SKIP_BUILD:-}" = 1 ] || docker build -q -t "$IMAGE" "$(hostpath "$ROOT/docker")" >/dev/null
 docker network create --subnet "$SUBNET" "$NET" >/dev/null
+[ "$MODE" = tunnel ] && docker network create --internal --subnet "$TUN_SUBNET" "$TUN_NET" >/dev/null
+echo "mode: $MODE"
 
 api() { # method path [json]
   curl -sS -f -X "$1" -H 'X-Arrel: 1' -H 'Content-Type: application/json' ${3:+--data "$3"} "http://$WEB$2" \
@@ -46,14 +58,21 @@ kdig() { docker exec e2e-ns1 kdig "$@"; }
 json() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=JSON.parse(s);console.log(eval('v'+process.argv[1]))})" "$1"; }
 
 echo "ns1: Arrel $VERSION"
-docker run -d --name e2e-ns1 --network "$NET" --ip "$NS1_IP" -p "$WEB:3000" \
+docker create --name e2e-ns1 --network "$NET" --ip "$NS1_IP" -p "$WEB:3000" \
   -e ARREL_ALLOW_ANY_SOURCE=true -e ARREL_ALLOW_PRIVATE_IPS=true "$IMAGE" >/dev/null
+[ "$MODE" = tunnel ] && docker network connect --ip "$NS1_TUN" "$TUN_NET" e2e-ns1
+docker start e2e-ns1 >/dev/null
 for _ in $(seq 50); do curl -sf "http://$WEB/api/state" >/dev/null 2>&1 && break; sleep 0.3; done
 [ "$(curl -sf "http://$WEB/api/state" | json .knot.running)" = true ] || fail "Knot runs in the Arrel container"
 pass "Arrel and Knot are up"
 
-# In this test ns2 reaches ns1 directly on Knot's port (no router)
-api PUT /api/settings "{\"homeIp\":\"$NS1_IP\",\"vpsIp\":\"$NS2_IP\",\"primaryPort\":5354,\"resolver\":\"10.53.0.31:53\"}" >/dev/null
+if [ "$MODE" = tunnel ]; then
+  # No home IP at all: ns2 copies from ns1's tunnel address, on Knot's port
+  api PUT /api/settings "{\"reach\":\"tunnel\",\"vpsIp\":\"$NS2_IP\",\"umbrelTunnelIp\":\"$NS1_TUN\",\"vpsTunnelIp\":\"$NS2_TUN\",\"resolver\":\"10.53.0.31:53\"}" >/dev/null
+else
+  # In this test ns2 reaches ns1 directly on Knot's port (no router)
+  api PUT /api/settings "{\"homeIp\":\"$NS1_IP\",\"vpsIp\":\"$NS2_IP\",\"primaryPort\":5354,\"resolver\":\"10.53.0.31:53\"}" >/dev/null
+fi
 ZONE_JSON="$(api POST /api/zones "{\"name\":\"$ZONE\"}")"
 DS="$(echo "$ZONE_JSON" | json '.ds[0]' | tr -d '\n')"
 DS_TEXT="$(echo "$ZONE_JSON" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s).ds[0];console.log([d.keyTag,d.algorithm,d.digestType,d.digest].join(' '))})")"
@@ -72,14 +91,25 @@ api GET /api/ns2/download/conf > "$RUN/knot.conf"
 api GET /api/ns2/download/compose > "$RUN/docker-compose.yml"
 grep -q "image: $SECONDARY_IMAGE" "$RUN/docker-compose.yml" || fail "the kit's compose file uses $SECONDARY_IMAGE"
 # The kit's compose file uses host networking on the server; here ns2 joins the test network instead
-docker run -d --name e2e-ns2 --network "$NET" --ip "$NS2_IP" \
+docker create --name e2e-ns2 --network "$NET" --ip "$NS2_IP" \
   -v "$(hostpath "$RUN/knot.conf"):/config/knot.conf:ro" "$SECONDARY_IMAGE" knotd -c /config/knot.conf >/dev/null
+if [ "$MODE" = tunnel ]; then
+  docker network connect --ip "$NS2_TUN" "$TUN_NET" e2e-ns2
+  grep -q "address: $NS1_TUN@5354" "$RUN/knot.conf" || fail "the kit copies from ns1's tunnel address"
+fi
+docker start e2e-ns2 >/dev/null
 
 serial() { kdig "@$1" -p "$2" "$ZONE." SOA +short +norec +time=2 +retry=0 2>/dev/null | awk '{print $3}'; }
 NS1_SERIAL="$(serial "$NS1_IP" 5354)"
 for _ in $(seq 60); do [ "$(serial "$NS2_IP" 53)" = "$NS1_SERIAL" ] && break; sleep 0.5; done
 [ "$(serial "$NS2_IP" 53)" = "$NS1_SERIAL" ] || fail "ns2 transferred the zone (serial $NS1_SERIAL)"
 pass "ns2 transferred the zone over TSIG (serial $NS1_SERIAL)"
+if [ "$MODE" = tunnel ]; then
+  docker logs e2e-ns2 2>&1 | grep -q "AXFR, incoming, remote $NS1_TUN@5354" || fail "ns2 copied the zone over the tunnel"
+  [ "$(kdig "@$NS2_IP" "$ZONE." NS +short +norec)" = "ns2.$ZONE." ] || fail "only ns2 is in the zone"
+  kdig "@$NS2_IP" "ns1.$ZONE." A +norec | grep -q 'status: NXDOMAIN' || fail "ns1 has no address in the zone"
+  pass "hidden primary: copied over the tunnel, only ns2 in the zone"
+fi
 
 kdig "@$NS2_IP" "$ZONE." AXFR +time=2 +retry=0 2>&1 | grep -q 'REFUSED\|NOTAUTH\|failed' || fail "ns2 refuses zone transfers"
 kdig "@$NS1_IP" -p 5354 "$ZONE." AXFR +time=2 +retry=0 2>&1 | grep -q 'REFUSED\|NOTAUTH\|failed' || fail "ns1 refuses transfers without the TSIG key"
@@ -148,7 +178,13 @@ pass "ns2 picked up the new record by NOTIFY + IXFR within seconds, and it valid
 echo "Arrel's own checks"
 CHECKS="$(api POST "/api/zones/$ZONE/checks")"
 status_of() { echo "$CHECKS" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s).checks.find(c=>c.id===process.argv[1]);console.log(c?c.status:'missing')})" "$1"; }
-for id in knot key ns1-soa ns1-key ns1-closed ns1-public-soa ns1-public-key ns2-soa ns2-key ns2-closed chain-validates; do
+if [ "$MODE" = tunnel ]; then
+  IDS="knot key ns1-soa ns1-key ns1-closed ns2-soa ns2-key ns2-closed chain-validates"
+  [ "$(status_of ns1-public)" = skip ] || fail "the public ns1 check is skipped for a hidden primary"
+else
+  IDS="knot key ns1-soa ns1-key ns1-closed ns1-public-soa ns1-public-key ns2-soa ns2-key ns2-closed chain-validates"
+fi
+for id in $IDS; do
   [ "$(status_of "$id")" = ok ] || { echo "$CHECKS"; fail "check $id passes"; }
 done
 pass "Arrel's checks pass for ns1, ns2 and validation through the resolver"
@@ -158,4 +194,4 @@ curl -sf "http://$WEB/api/zones/$ZONE/key-backup" | grep -q 'BEGIN PRIVATE KEY' 
 pass "the key backup downloads"
 
 echo
-echo "e2e: $PASS passed"
+echo "e2e ($MODE): $PASS passed"

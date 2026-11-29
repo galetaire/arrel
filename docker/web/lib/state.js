@@ -18,12 +18,20 @@ const KNOT_DIR = path.join(DATA_DIR, 'knot');
 const KASP_DIR = path.join(KNOT_DIR, 'keys');
 
 const DEFAULT_SETTINGS = {
-  // The home's fixed public IPv4: ns1's address on chain (GLUE4) and in the zones
+  // How the internet reaches ns1: 'router' (a port forward, ns1 public) or
+  // 'tunnel' (no forward: ns1 is a hidden primary, ns2 copies over a tunnel)
+  reach: 'router',
+  // router: the home's fixed public IPv4, ns1's address on chain (GLUE4) and in the zones
   homeIp: '',
   // The rented server's public IPv4: ns2, once it is set up
   vpsIp: '',
-  // The port ns2 reaches ns1 on: the router forwards it (WAN 53) to this Umbrel's DNS port
+  // router: the port ns2 reaches ns1 on; the router forwards it (WAN 53) to this Umbrel's DNS port
   primaryPort: 53,
+  // tunnel: this Umbrel's and the server's addresses on the tunnel (Tailscale: 100.x.y.z),
+  // and the port ns2 reaches ns1 on there (Arrel's DNS host port)
+  umbrelTunnelIp: '',
+  vpsTunnelIp: '',
+  tunnelPort: Number(process.env.ARREL_DNS_HOST_PORT || 5354),
   // The current DNS host's nameserver, for importing and comparing records
   importServer: 'a.ns.yeil.org',
   // A validating Handshake resolver, to read the chain: Dit on this Umbrel

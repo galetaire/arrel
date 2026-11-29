@@ -2,7 +2,7 @@
 
 An [umbrelOS community app store](https://github.com/getumbrel/umbrel-community-app-store) with one app:
 
-- **Arrel** (`arrel-dns`): keeps the DNS zones of your **Handshake (HNS)** names on your Umbrel, signs them with a **DNSSEC key that never leaves it**, and serves them. A small public server you rent serves a signed copy.
+- **Arrel** (`arrel-dns`): keeps the DNS zones of your **Handshake (HNS)** names on your Umbrel, signs them with a **DNSSEC key that never leaves it**, and serves them. A small public server you rent serves a signed copy, fed either through a router port forward or over **Tailscale** (no port forward, home IP private).
 
 Your names' records on chain point at your two nameservers and carry the DS of your key. So **nobody but you can publish a valid record for your names**: not a DNS host, not the public server, not anyone who takes over an account. That includes `<prefix>._auth.<name>`, the record [Clau](https://github.com/galetaire/clau) signs you in with.
 
@@ -24,7 +24,7 @@ What stays manual:
 
 | Step | Where | How often |
 |---|---|---|
-| Forward UDP+TCP 53 → Umbrel:5354 | your router | once |
+| Forward UDP+TCP 53 → Umbrel:5354, **or** connect the server over Tailscale | your router, or the server | once |
 | Rent a VPS, copy the kit, `docker compose up -d` | the VPS | once (again after adding a name) |
 | Enter the GLUE4 and DS records | Bob Wallet | once per name (twice during a move) |
 
@@ -56,13 +56,31 @@ What stays manual:
 
 **Why GLUE4 and no NS records on chain?** On Handshake, a `GLUE4` record is a delegation and its IPv4 address in one (`ns1.<name>.` is a nameserver for `<name>`, at this address). Adding `NS ns1.<name>.` as well would publish the delegation twice.
 
+## Without a router port: Tailscale
+
+Like Castell's VPS tunnel, Arrel can work with **nothing forwarded on your router**. In **Connection** choose **Tailscale tunnel** and enter the server's public IP and both Tailscale addresses (100.x.y.z). Then ns1 is a **hidden primary**:
+
+```
+ Umbrel: Arrel (ns1, hidden)                 VPS: ns2 (public, on chain)
+ knotd :5354 on the Umbrel's 100.x  <── AXFR/IXFR over Tailscale, TSIG ──  knotd :53
+                                     ── NOTIFY over Tailscale ──>
+ on chain: GLUE4 ns2.<name>. <VPS IP>, DS <key tag> 13 2 <digest>
+```
+
+- Only ns2 is in the zone's NS records and on chain; your home IP is in neither. The key still never leaves the Umbrel, and the copy is still authenticated with the TSIG key.
+- The server can be the one already in front of Castell: Castell uses TCP 443, ns2 uses port 53.
+- The cost is a single public nameserver: if that server is down, so are your names (as your Castell sites already are). If the Umbrel is offline, ns2 keeps answering validly for 7 to 14 days.
+- ns2 checks for changes every 10 minutes (the SOA refresh), in case NOTIFY can't cross the tunnel; normally NOTIFY updates it within seconds.
+- If your Tailscale access rules restrict traffic, allow the server to reach the Umbrel's 100.x on port 5354 and the Umbrel to reach the server's 100.x on port 53. The Public server page shows the two rules with your addresses.
+- umbrelOS's Tailscale app runs in kernel mode on the host network, so the Umbrel's 100.x address reaches Arrel's published port 5354 directly.
+
 **Why host port 5354?** Port 53 on the Umbrel belongs to Dit (your home's resolver, which must never be exposed), and 5353 is mDNS. The router maps the public port 53 to 5354, so the internet still asks on 53.
 
 ## Moving a name from Yeil without downtime
 
 1. Add the name in Arrel and **import** its records from `a.ns.yeil.org`. **Compare** them: every line should say *Same*.
 2. Set up **ns2** (Public server page) and run the name's checks until ns1 and ns2 pass.
-3. **First update in Bob Wallet**, the one the name's page lists under *First update*: GLUE4 for ns1 and ns2, your DS, and **Yeil's DS kept** (replacing Yeil's NS records). Resolvers that still have Yeil's NS cached keep validating against Yeil's DS; new lookups go to ns1/ns2 and validate against yours. Run the checks to have Arrel read Yeil's DS from the chain first.
+3. **First update in Bob Wallet**, the one the name's page lists under *First update*: GLUE4 for ns1 and ns2 (ns2 alone with Tailscale), your DS, and **Yeil's DS kept** (replacing Yeil's NS records). Resolvers that still have Yeil's NS cached keep validating against Yeil's DS; new lookups go to ns1/ns2 and validate against yours. Run the checks to have Arrel read Yeil's DS from the chain first.
 4. Wait at least a day (the old records' TTLs and the chain's), then a **second update** removes Yeil's DS. Keep the zone at Yeil until then.
 5. In Castell, set the DNS server to ns1 (or ns2) instead of `a.ns.yeil.org`.
 
@@ -72,8 +90,8 @@ Bob replaces all of a name's records with what you enter: keep any other on-chai
 
 In the umbrelOS App Store, open **Community App Stores**, add `https://github.com/galetaire/arrel`, and install **Arrel**. Then:
 
-1. **Connection**: your home's fixed public IP (and, once you have it, the VPS's).
-2. **Router**: forward UDP and TCP port 53 to the Umbrel's LAN address, port 5354.
+1. **Connection**: router forward (your home's fixed public IP) or Tailscale tunnel (the server's public IP and both Tailscale addresses).
+2. **Router** (router mode only): forward UDP and TCP port 53 to the Umbrel's LAN address, port 5354.
 3. **Add a name**, import or add its records, **download the key backup**.
 4. **Public server**: follow the steps, run the checks.
 5. **Bob Wallet**: the records from the name's *On chain* card.
@@ -95,7 +113,7 @@ In the umbrelOS App Store, open **Community App Stores**, add `https://github.co
 ## Known limits (v0.1)
 
 - **IPv4 only** (GLUE4); no IPv6 glue yet.
-- **One ns2.** Adding a name means downloading `knot.conf` again for the VPS (catalog zones could remove this step).
+- **One ns2.** With the Tailscale tunnel it is the only public nameserver. Adding a name means downloading `knot.conf` again for the VPS (catalog zones could remove this step).
 - No automatic key rollover, by design; no rollover button yet either.
 - Clau and Castell don't publish into Arrel yet: copy their records (A, TLSA, `_idmanager`, `_auth`, `_nostr`) by hand or with the import. Planned for v0.2.
 - The chain checks need a validating Handshake resolver: Dit on the same Umbrel (`host.docker.internal:5300`) by default.
@@ -107,9 +125,10 @@ In the umbrelOS App Store, open **Community App Stores**, add `https://github.co
 cd docker/web && npm test            # pure tests; the Knot ones skip without Knot installed
 test/run-in-docker.sh                # all unit and API tests in the image, with a real knotd
 test/e2e/run.sh                      # end to end (below)
+MODE=tunnel test/e2e/run.sh          # the same with the Tailscale tunnel (hidden primary)
 ```
 
-The end-to-end test builds the image and starts, on a Docker network: Arrel as ns1; a Knot secondary from Arrel's own downloaded kit (`cznic/knot:v3.5.10`) as ns2; and three unbound resolvers whose **only trust anchor is the DS Arrel shows**, stubbed to ns2 alone, ns1 alone, and ns2 with a wrong DS. It checks that: ns2 transfers over TSIG; transfers to anyone else and recursion are refused; both resolvers validate the TXT, TLSA, CNAME and an NSEC-signed NXDOMAIN (AD flag); the wrong DS gives SERVFAIL; a new record reaches ns2 by NOTIFY + IXFR within seconds and validates; Arrel's own checks pass; the key backup downloads.
+The end-to-end test builds the image and starts, on a Docker network: Arrel as ns1; a Knot secondary from Arrel's own downloaded kit (`cznic/knot:v3.5.10`) as ns2; and three unbound resolvers whose **only trust anchor is the DS Arrel shows**, stubbed to ns2 alone, ns1 alone, and ns2 with a wrong DS. With `MODE=tunnel`, a second internal Docker network stands in for the tailnet: ns2 must copy the zone from ns1's address on it, only ns2 may be in the zone, and the resolver stubbed to ns1 alone shows the hidden primary still serves validly. It checks that: ns2 transfers over TSIG; transfers to anyone else and recursion are refused; both resolvers validate the TXT, TLSA, CNAME and an NSEC-signed NXDOMAIN (AD flag); the wrong DS gives SERVFAIL; a new record reaches ns2 by NOTIFY + IXFR within seconds and validates; Arrel's own checks pass; the key backup downloads.
 
 Local UI preview: `docker run --rm -p 127.0.0.1:14760:3000 -e ARREL_ALLOW_ANY_SOURCE=true ghcr.io/galetaire/arrel:0.1.0`, then http://127.0.0.1:14760.
 
@@ -117,9 +136,9 @@ Images are built by `.github/workflows/build-image.yml` (tests first, then amd64
 
 ## Tested and not tested
 
-Tested (29 Nov 2026): unit and API tests with knotd 3.5.10 (32 passing); the end-to-end test above; the image built for amd64 and arm64 (arm64 under emulation); restoring a key backup into a fresh Arrel (same DS); in the browser: adding a name, importing three records of a real name from `a.ns.yeil.org` (all *Same* on compare), checks, every page in light and dark.
+Tested (29 Nov 2026): unit and API tests with knotd 3.5.10 (37 passing); the end-to-end test above, in both modes; the image built for amd64 and arm64 (arm64 under emulation); restoring a key backup into a fresh Arrel (same DS); in the browser: adding a name, importing three records of a real name from `a.ns.yeil.org` (all *Same* on compare), checks, every page in light and dark.
 
-Not tested yet: on an Umbrel; a real router forward; a real VPS; a real on-chain update.
+Not tested yet: on an Umbrel; a real router forward; real Tailscale (its access rules, NOTIFY leaving the Umbrel through tailscale0); a real VPS; a real on-chain update.
 
 ## License
 

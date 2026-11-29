@@ -6,6 +6,7 @@
 // returns {checks, chainDs} (the DS records the chain holds, or null).
 const dig = require('./dig');
 const dnssec = require('./dnssec');
+const {isTunnel, nameservers} = require('./records');
 
 // Out-of-zone name for the open-resolver test
 const FOREIGN_NAME = 'example.com.';
@@ -75,7 +76,9 @@ async function run(ctx) {
 
   // The outside checks wait on timeouts when a server is down: run them side by side
   const [ns1Public, ns2, chain] = await Promise.all([
-    settings.homeIp
+    isTunnel(settings)
+      ? [check('ns1-public', 'ns1 is a hidden primary', 'skip', 'Through the tunnel nothing is forwarded on your router: ns1 serves only ns2, and only ns2 is public. ns2 having the current zone below shows the tunnel works.')]
+      : settings.homeIp
       ? serverChecks({
         prefix: 'ns1-public', label: `ns1 at ${settings.homeIp}`, server: {host: settings.homeIp, port: settings.primaryPort},
         zone, serial: ctx.serial, ourDs, unreachableStatus: 'warn',
@@ -118,7 +121,7 @@ async function chainChecks({zone, settings, ourDs, serial}) {
 
   const ns = await dig.query(resolver, `${zone}.`, 'NS', {recursive: true});
   const names = ns.answers.filter(a => a.type === 'NS').map(a => a.data.toLowerCase());
-  const want = [`ns1.${zone}.`, settings.vpsIp && `ns2.${zone}.`].filter(Boolean);
+  const want = nameservers(zone, settings).filter(n => n.ip).map(n => n.fqdn);
   const delegated = want.every(n => names.includes(n));
   out.push(check('chain-ns', 'Nameservers resolvers use', names.length ? (delegated ? 'ok' : 'warn') : 'warn',
     names.length ? `${names.join(', ')}${delegated ? '' : ` (not yet ${want.join(' and ')})`}` : `The resolver found no NS for ${zone} (${ns.status || ns.error}).`));

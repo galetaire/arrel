@@ -181,17 +181,41 @@ function rdata(record) {
   return record.type === 'TXT' ? txtStrings(record.value) : record.value;
 }
 
-// The nameservers a zone lists: ns1 (this Umbrel) always, ns2 once its address is set.
+// How the internet reaches ns1 (settings.reach):
+// - 'router': the router forwards port 53 to this Umbrel. ns1 is public, at the
+//   home IP, and ns2 copies the zones from there.
+// - 'tunnel': nothing is forwarded (the home IP stays private, as with Castell's
+//   VPS tunnel). ns1 is a hidden primary: only ns2 is public and on chain, and
+//   it copies the zones from this Umbrel over the tunnel (Tailscale, WireGuard).
+const isTunnel = settings => settings.reach === 'tunnel';
+
+// The public nameservers a zone lists, and that go on chain.
 function nameservers(zone, settings) {
-  const list = [{name: 'ns1', fqdn: `ns1.${zone}.`, ip: settings.homeIp, role: 'This Umbrel'}];
-  if (settings.vpsIp) list.push({name: 'ns2', fqdn: `ns2.${zone}.`, ip: settings.vpsIp, role: 'Your public server'});
+  const list = [];
+  if (!isTunnel(settings)) list.push({name: 'ns1', fqdn: `ns1.${zone}.`, ip: settings.homeIp, role: 'This Umbrel'});
+  if (settings.vpsIp || isTunnel(settings)) list.push({name: 'ns2', fqdn: `ns2.${zone}.`, ip: settings.vpsIp, role: 'Your public server'});
   return list;
 }
 
-// SOA timers: secondaries refresh hourly (NOTIFY makes it near-instant anyway)
-// and stop answering two weeks after losing the primary, the same as the
-// signature lifetime (lib/knot.js), so ns2 never serves an expired zone.
-const SOA = {refresh: 3600, retry: 600, expire: 1209600, minimum: 300};
+// Where ns1 and ns2 reach each other for transfers and NOTIFY:
+// primary: the address:port ns2 copies the zones from (and accepts NOTIFY from);
+// secondary: the address ns1 sends NOTIFY to (port 53) and allows transfers to.
+function links(settings) {
+  if (isTunnel(settings)) {
+    return {
+      tunnel: true,
+      primary: {ip: settings.umbrelTunnelIp, port: settings.tunnelPort},
+      secondary: settings.vpsTunnelIp,
+    };
+  }
+  return {tunnel: false, primary: {ip: settings.homeIp, port: settings.primaryPort}, secondary: settings.vpsIp};
+}
+
+// SOA timers: secondaries check for changes hourly (NOTIFY makes it near-instant;
+// every 10 minutes through a tunnel, in case NOTIFY can't cross it) and stop
+// answering two weeks after losing the primary, the same as the signature
+// lifetime (lib/knot.js), so ns2 never serves an expired zone.
+const SOA = {refresh: 3600, tunnelRefresh: 600, retry: 600, expire: 1209600, minimum: 300};
 
 // The unsigned zone file. Knot signs it, and sets the SOA serial itself
 // (zonefile-load: difference-no-serial), so the serial here stays 1.
@@ -200,9 +224,12 @@ function zoneFile(zone, settings, records) {
     `; ${zone}: written by Arrel from its settings. Edits here are overwritten.`,
     `$ORIGIN ${zone}.`,
     `$TTL ${DEFAULT_TTL}`,
-    `@ SOA ns1 hostmaster 1 ${SOA.refresh} ${SOA.retry} ${SOA.expire} ${SOA.minimum}`,
   ];
   const servers = nameservers(zone, settings).filter(ns => ns.ip);
+  // The SOA names the first public nameserver (ns2 for a hidden primary)
+  const mname = servers.length ? servers[0].name : 'ns1';
+  const refresh = isTunnel(settings) ? SOA.tunnelRefresh : SOA.refresh;
+  lines.push(`@ SOA ${mname} hostmaster 1 ${refresh} ${SOA.retry} ${SOA.expire} ${SOA.minimum}`);
   for (const ns of servers) lines.push(`@ NS ${ns.name}`);
   for (const ns of servers) lines.push(`${ns.name} A ${ns.ip}`);
   const sorted = [...records].sort((a, b) => (a.name === '@' ? -1 : b.name === '@' ? 1 : a.name.localeCompare(b.name)) || a.type.localeCompare(b.type));
@@ -251,5 +278,5 @@ function fromRdata(type, data) {
 module.exports = {
   TYPES, RESERVED_OWNERS, DEFAULT_TTL, SOA,
   normalizeZone, normalizeOwner, normalizeRecord, normalizeTtl, fqdn,
-  txtStrings, zoneFile, nameservers, parseTxtRdata, fromRdata,
+  txtStrings, zoneFile, nameservers, links, isTunnel, parseTxtRdata, fromRdata,
 };

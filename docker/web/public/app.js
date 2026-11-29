@@ -158,9 +158,9 @@ function renderSide() {
 function renderOverview() {
   const s = data.settings;
   const banners = [];
-  if (!s.homeIp) {
+  if (s.reach === 'tunnel' ? !s.vpsIp : !s.homeIp) {
     banners.push(`<div class="card banner"><span class="banner-icon info">${icon('info')}</span>
-      <div class="banner-body"><h2>Start with your connection</h2><p>Enter your home's fixed public IP: it is ns1's address, in your zones and on chain.</p></div>
+      <div class="banner-body"><h2>Start with your connection</h2><p>Choose a router forward or a Tailscale tunnel, and enter the addresses your names go on chain with.</p></div>
       <a class="button primary" href="#/connection">Connection</a></div>`);
   }
   if (!data.knot.running) {
@@ -189,7 +189,7 @@ function renderOverview() {
       <ol class="plain">
         <li>Add the name here and <strong>import its records</strong> from a.ns.yeil.org. Compare them record by record.</li>
         <li>Set up <a href="#/ns2">ns2 on a public server</a> and run the name's checks until ns1 and ns2 pass.</li>
-        <li><strong>First update in Bob Wallet</strong>: the GLUE4 records for ns1 and ns2, your DS, and Yeil's DS kept. The name's page lists exactly these.</li>
+        <li><strong>First update in Bob Wallet</strong>: the GLUE4 records (ns1 and ns2, or ns2 alone with Tailscale), your DS, and Yeil's DS kept. The name's page lists exactly these.</li>
         <li>Wait at least a day (the old records' TTLs and the chain's), then a <strong>second update</strong> removes Yeil's DS. Keep the zone at Yeil until then.</li>
         <li>Point Castell's DNS server setting at ns1 or ns2 instead of a.ns.yeil.org.</li>
       </ol>
@@ -205,7 +205,7 @@ function renderAdd() {
     <form class="card stack" id="add-form">
       <label class="field" for="zone-name">Name<span class="hint">The top-level name you hold in Bob Wallet, like galetaire.</span></label>
       <div class="name-input"><input type="text" id="zone-name" autocomplete="off" spellcheck="false" placeholder="mysite" required><span>/</span></div>
-      ${data.settings.homeIp ? '' : '<p class="warn-box"><strong>Enter your home IP in <a href="#/connection">Connection</a> first:</strong> ns1\'s address goes into the zone.</p>'}
+      ${(data.settings.reach === 'tunnel' ? data.settings.vpsIp : data.settings.homeIp) ? '' : `<p class="warn-box"><strong>Fill in <a href="#/connection">Connection</a> first:</strong> your nameservers' addresses go into the zone.</p>`}
       <div class="actions"><button class="primary" type="submit">${icon('key')}Create zone and key</button></div>
     </form>`);
   const form = document.getElementById('add-form');
@@ -490,16 +490,30 @@ function showChecks(list) {
 
 function renderConnection() {
   const s = data.settings;
+  const tunnel = s.reach === 'tunnel';
   page(`
-    <div class="page-head"><div><h1>Connection</h1><p>Where your nameservers are, and how the internet reaches ns1.</p></div></div>
+    <div class="page-head"><div><h1>Connection</h1><p>Where your nameservers are, and how ns2 reaches this Umbrel.</p></div></div>
     <form class="card stack" id="settings-form">
+      <fieldset>
+        <legend>How the internet reaches your names</legend>
+        <div class="options">
+          <label class="option"><span class="option-top"><span class="option-icon">${icon('arrow')}</span><input type="radio" name="reach" value="router"${tunnel ? '' : ' checked'}></span>
+            <strong>Router port forward</strong><span class="desc">ns1 (this Umbrel) and ns2 both answer the internet. Your home IP goes on chain.</span></label>
+          <label class="option"><span class="option-top"><span class="option-icon">${icon('chain')}</span><input type="radio" name="reach" value="tunnel"${tunnel ? ' checked' : ''}></span>
+            <strong>Tailscale tunnel</strong><span class="desc">Nothing forwarded, home IP private (like Castell's VPS tunnel). Only ns2 is public; it copies the zones over Tailscale.</span></label>
+        </div>
+      </fieldset>
       <div class="grid-fields">
-        <label class="field" for="s-home">Home IP (ns1)<span class="hint">Your fixed public IPv4. It goes on chain as ns1's GLUE4.</span>
-          <input type="text" id="s-home" value="${esc(s.homeIp)}" placeholder="203.0.113.7" spellcheck="false"></label>
-        <label class="field" for="s-vps">Public server IP (ns2)<span class="hint">The rented server's IPv4. Leave empty until you have one.</span>
+        <label class="field" for="s-vps">Public server IP (ns2)<span class="hint">The rented server's public IPv4 (it can be Castell's). On chain as ns2's GLUE4.</span>
           <input type="text" id="s-vps" value="${esc(s.vpsIp)}" placeholder="198.51.100.20" spellcheck="false"></label>
-        <label class="field" for="s-port">Port ns2 reaches ns1 on<span class="hint">The external port your router forwards: 53.</span>
+        <label class="field" for="s-home" data-mode="router">Home IP (ns1)<span class="hint">Your fixed public IPv4. On chain as ns1's GLUE4.</span>
+          <input type="text" id="s-home" value="${esc(s.homeIp)}" placeholder="203.0.113.7" spellcheck="false"></label>
+        <label class="field" for="s-port" data-mode="router">Port ns2 reaches ns1 on<span class="hint">The external port your router forwards: 53.</span>
           <input type="number" id="s-port" value="${esc(s.primaryPort)}" min="1" max="65535"></label>
+        <label class="field" for="s-utun" data-mode="tunnel">This Umbrel's Tailscale address<span class="hint">100.x.y.z, from the Tailscale app on the Umbrel.</span>
+          <input type="text" id="s-utun" value="${esc(s.umbrelTunnelIp)}" placeholder="100.101.102.103" spellcheck="false"></label>
+        <label class="field" for="s-vtun" data-mode="tunnel">The server's Tailscale address<span class="hint">100.x.y.z: run "tailscale ip -4" on the server.</span>
+          <input type="text" id="s-vtun" value="${esc(s.vpsTunnelIp)}" placeholder="100.104.105.106" spellcheck="false"></label>
       </div>
       <div class="grid-fields">
         <label class="field" for="s-import">Current DNS host's nameserver<span class="hint">For importing and comparing records.</span>
@@ -510,7 +524,18 @@ function renderConnection() {
       <div class="actions"><button type="submit" class="primary">${icon('check')}Save</button></div>
     </form>
 
-    <div class="card">
+    ${tunnel ? `<div class="card">
+      <h2>Through Tailscale</h2>
+      <p class="lead">ns1 is a hidden primary: nothing on your router changes, and your home IP is never on chain.</p>
+      <div class="route"><div><span class="k">ns2 · public server</span><span class="v">${esc(s.vpsTunnelIp || '100.x')}</span><span class="small muted">copies the zones (TCP)</span></div>
+        <div class="arrow">${icon('arrow')}</div>
+        <div><span class="k">This Umbrel</span><span class="v">${esc(s.umbrelTunnelIp || '100.x')}:${esc(s.tunnelPort)}</span><span class="small muted">sends NOTIFY back to ns2's port 53</span></div></div>
+      <ul class="small">
+        <li>Remove any router forward to port ${data.dnsHostPort}: it is not needed.</li>
+        <li>Only ns2 goes on chain, so your names depend on that server (as your Castell sites already do). ns2 keeps serving valid answers for 7 to 14 days if this Umbrel is offline.</li>
+        <li>If your Tailscale access rules restrict traffic, the Public server page lists the two rules to add.</li>
+      </ul>
+    </div>` : `<div class="card">
       <h2>Your router</h2>
       <p class="lead">Forward port 53 from the internet to Arrel's DNS port on this Umbrel, for both UDP and TCP.</p>
       <div class="route"><div><span class="k">Internet (WAN)</span><span class="v">${esc(s.homeIp || 'your IP')}:53</span><span class="small muted">UDP and TCP</span></div>
@@ -522,13 +547,24 @@ function renderConnection() {
         <li>Give the Umbrel a fixed LAN address in the router (a DHCP reservation), so the forward keeps working.</li>
         <li>Checking ns1 at your public IP from inside your home fails on routers without hairpin NAT. ns2 having the current zone proves the forward works.</li>
       </ul>
-    </div>`);
+    </div>`}`);
   const form = document.getElementById('settings-form');
+  const showMode = () => {
+    const mode = form.querySelector('input[name=reach]:checked').value;
+    for (const el of form.querySelectorAll('[data-mode]')) el.hidden = el.dataset.mode !== mode;
+  };
+  for (const radio of form.querySelectorAll('input[name=reach]')) radio.onchange = showMode;
+  showMode();
   form.onsubmit = event => {
     event.preventDefault();
     const v = id => document.getElementById(id).value;
     busy(form.querySelector('button[type=submit]'), async () => {
-      await api('PUT', '/api/settings', {homeIp: v('s-home'), vpsIp: v('s-vps'), primaryPort: Number(v('s-port')), importServer: v('s-import'), resolver: v('s-resolver')});
+      await api('PUT', '/api/settings', {
+        reach: form.querySelector('input[name=reach]:checked').value,
+        homeIp: v('s-home'), vpsIp: v('s-vps'), primaryPort: Number(v('s-port')),
+        umbrelTunnelIp: v('s-utun'), vpsTunnelIp: v('s-vtun'),
+        importServer: v('s-import'), resolver: v('s-resolver'),
+      });
       await refresh();
       toast('Saved. Knot reloaded the zones.');
       renderConnection();
@@ -547,9 +583,9 @@ async function renderNs2() {
       <p>A small rented server runs Knot as a secondary: it serves a signed copy of every zone, fed by ns1 with a transfer key (TSIG). It never gets the DNSSEC key.</p></div></div>
     ${kit.ready ? '' : `<div class="card banner"><span class="banner-icon info">${icon('info')}</span><div class="banner-body"><h2>Not ready yet</h2>
       <p>Fill in ${esc(kit.missing.join(', '))} (<a href="#/connection">Connection</a>, <a href="#/add">Add a name</a>).</p></div></div>`}
-    <div class="route"><div><span class="k">ns1 · this Umbrel</span><span class="v">${esc(kit.homeIp || '—')}:${esc(kit.primaryPort)}</span><span class="small muted">signs, sends NOTIFY</span></div>
+    <div class="route"><div><span class="k">ns1 · this Umbrel${kit.tunnel ? ' · hidden, over Tailscale' : ''}</span><span class="v">${esc(kit.primary.ip || '—')}:${esc(kit.primary.port)}</span><span class="small muted">signs, sends NOTIFY</span></div>
       <div class="arrow">${icon('arrow')}</div>
-      <div><span class="k">ns2 · public server</span><span class="v">${esc(kit.vpsIp || '—')}:53</span><span class="small muted">transfers over TSIG, serves</span></div></div>
+      <div><span class="k">ns2 · public server</span><span class="v">${esc(kit.vpsIp || '—')}:53</span><span class="small muted">${kit.tunnel ? `copies over Tailscale (${esc(kit.vpsTunnelIp || '100.x')}), serves` : 'transfers over TSIG, serves'}</span></div></div>
     <div class="card"><h2>Steps</h2>
       <ol class="plain">${kit.steps.map(step => `<li><strong>${esc(step.title)}.</strong> ${esc(step.text)}${step.code ? codeBlock(step.code) : ''}</li>`).join('')}</ol></div>
     ${files.map(([file, text]) => `<div class="card"><div class="card-head"><h2 class="mono">${esc(file)}</h2>
