@@ -1,0 +1,15 @@
+{
+  "name": "arrel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hold your Handshake names' DNSSEC key on your Umbrel and serve their zones with Knot DNS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

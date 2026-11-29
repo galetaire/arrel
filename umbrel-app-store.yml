@@ -1,0 +1,2 @@
+id: "arrel" # Prefix for every app in this store (a-z and dashes only).
+name: "Arrel" # Shows up in umbrelOS as "Arrel App Store".

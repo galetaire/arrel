@@ -1,0 +1,36 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      # The format here is: <app-id>_<docker-service-name>_1
+      APP_HOST: arrel-dns_server_1
+      APP_PORT: 3000
+
+  # Web UI + Knot DNS. Knot runs as a child of the web server, in the same
+  # container, so its control socket (and the keys) never leave it.
+  server:
+    image: ghcr.io/galetaire/arrel:0.1.0
+    restart: on-failure
+    stop_grace_period: 20s
+    environment:
+      - TZ=Etc/UTC
+      # Only accept connections routed by Umbrel (see docker/web/lib/source.js).
+      # Older umbrelOS versions route through this app_proxy container.
+      - ARREL_PROXY_HOST=arrel-dns_app_proxy_1
+      # Dit's DNS port on this Umbrel: a validating Handshake resolver, used to
+      # read what the chain says (DS, delegation). Changeable in the app.
+      - ARREL_RESOLVER=host.docker.internal:5300
+      # The host port below, shown in the router instructions
+      - ARREL_DNS_HOST_PORT=5354
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # ns1: Knot, authoritative only (it never recurses, so this is not an
+      # open resolver). Forward external UDP and TCP port 53 on your router to
+      # <Umbrel LAN IP>:5354. Port 53 on the Umbrel itself stays Dit's.
+      - "5354:5354/udp"
+      - "5354:5354/tcp"
+    volumes:
+      # state.json, the zone files, knot.conf and Knot's KASP database (the private keys)
+      - ${APP_DATA_DIR}/data:/data

@@ -1,0 +1,5 @@
+.DS_Store
+**/node_modules
+# Local test data (keys!)
+.dev-data/
+test/e2e/.run/

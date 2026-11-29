@@ -1,0 +1,50 @@
+manifestVersion: 1
+id: arrel-dns
+name: Arrel
+tagline: Hold your Handshake names' DNSSEC key yourself
+icon: https://raw.githubusercontent.com/galetaire/arrel/main/arrel-dns/arrel.svg
+category: networking
+version: "0.1.0"
+port: 4753
+description: >-
+  Arrel keeps the DNS zones of your Handshake (HNS) names on your own Umbrel
+  and signs them with a DNSSEC key that never leaves it. Your names' records
+  on chain point at your nameservers and carry the DS of your key, so nobody
+  but you can publish a valid record for your names: not a DNS host, not
+  the public server that helps serve them, not anyone who takes over an
+  account.
+
+
+  Add a name and Arrel creates its zone and its key (Knot DNS, ECDSA P-256).
+  Edit its records (A, AAAA, CNAME, TXT, TLSA, MX, CAA, SRV), or import them
+  from your current DNS host. Arrel shows the exact GLUE4 and DS records to
+  enter in Bob Wallet, and checks every step: your Umbrel answering, the
+  public server answering with the current zone, and the chain's DS
+  validating it, read through Dit.
+
+
+  Your Umbrel serves as ns1 on host port 5354: forward external UDP and TCP
+  port 53 on your router to it, with a fixed public IP. A small rented
+  server serves a signed copy as ns2, so your names stay up when your home
+  is offline. Arrel generates its ready-to-run Knot setup (docker-compose.yml
+  and knot.conf). That server never gets the key.
+
+
+  ⚠️ Download a backup of each name's key. Losing it, or uninstalling this
+  app, means a new key and a new DS on chain. Umbrel backups of this app's
+  data contain the private keys.
+developer: galetaire
+website: https://github.com/galetaire/arrel
+submitter: galetaire
+submission: https://github.com/galetaire/arrel
+repo: https://github.com/galetaire/arrel
+support: https://github.com/galetaire/arrel/issues
+gallery: []
+releaseNotes: >-
+  First release: zones signed on your Umbrel with Knot DNS, record editing,
+  import from Yeil, a ready-made ns2 secondary, the on-chain records for Bob
+  Wallet, and checks.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
