@@ -36,7 +36,7 @@ function steps(settings) {
     {title: 'Rent a small server', text: 'Any VPS with a fixed public IPv4 and Docker will do: 1 CPU and 512 MB are plenty, and it can be the one in front of Castell (Castell uses TCP 443, ns2 uses port 53). Enter its public IP in Connection (ns2).'},
     ...tunnelSteps,
     {title: 'Open port 53', text: 'In the provider\'s firewall (and ufw, if it runs), allow UDP and TCP port 53 from anywhere.'},
-    {title: 'Free port 53 on the server', text: 'Ubuntu and Debian cloud images run a local DNS stub on port 53. Turn its listener off, keeping the server\'s own DNS working:',
+    {title: 'Free port 53 on the server, if needed', text: 'Check first with "sudo ss -lupnt \'sport = :53\'". If nothing is listening, skip this step: with Tailscale\'s MagicDNS (/etc/resolv.conf says nameserver 100.100.100.100) it must be skipped, or the server\'s own DNS breaks. If systemd-resolve is listening on 127.0.0.53 (Ubuntu and Debian cloud images), turn its stub off, keeping the server\'s own DNS working:',
       code: 'sudo mkdir -p /etc/systemd/resolved.conf.d\nprintf "[Resolve]\\nDNSStubListener=no\\n" | sudo tee /etc/systemd/resolved.conf.d/arrel.conf\nsudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf\nsudo systemctl restart systemd-resolved'},
     {title: 'Copy the two files', text: 'Make a folder (for example ~/arrel-ns2) and put docker-compose.yml and knot.conf in it. knot.conf holds the transfer key: keep it private (chmod 600).'},
     {title: 'Start it', text: 'In that folder:', code: 'docker compose up -d && docker compose logs -f'},

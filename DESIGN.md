@@ -184,6 +184,22 @@ Arrel needs a router port, the answer became a second mode (DESIGN had put
 | Trade-off | One public nameserver | Accepted for a private home IP; a second public ns would need a second server |
 | Tests | `MODE=tunnel test/e2e/run.sh`: an internal Docker network as the tailnet; ns2 must transfer from ns1's tunnel address; only ns2 in the zone; validation from ns2 and from ns1 alone; NOTIFY+IXFR over the tunnel. Unit tests for both configs, the zone, the chain plan and the kit | Both modes run in the workflow |
 
+### v0.2.1: the tunnel on a real Umbrel (30 Nov 2026)
+
+The first real setup (Castell's VPS as ns2) failed: ns1 answered ns2's
+transfers with NOTAUTH. umbrelOS's Tailscale app runs tailscaled in kernel
+mode on the host, and with its default SNAT it masquerades traffic from
+`tailscale0` that the host forwards to a container: Arrel's Knot sees the
+transfer coming from its own gateway on the Docker network, not from ns2's
+100.x address. The e2e test's stand-in tailnet (a plain Docker network) has
+no such rewriting, so it passed.
+
+| Point | Decision | Why |
+|---|---|---|
+| Transfer ACL in `tunnel` | ns2's 100.x address **and** the container's default gateway (read from `/proc/net/route`, as `lib/source.js` does), with the TSIG key as before | The key is what authenticates ns2; the address list stays narrow (only traffic the host forwards arrives from the gateway). `router` mode keeps ns2's public IP only: a router's DNAT keeps the source |
+| NOTIFY | Unchanged | Leaving the container, Docker masquerades it to the Umbrel's `tailscale0` address, which is what ns2's ACL expects |
+| Server step "Free port 53" | Only where `systemd-resolved`'s stub listens on 53 | With Tailscale's MagicDNS managing `/etc/resolv.conf` (as on that VPS) there is no stub, and the step's `ln -sf` would break the server's DNS |
+
 ### v0.2.0: Clau publishes its records (29 Nov 2026)
 
 Decided with the owner: Clau's records reach Arrel with a pairing code, and a

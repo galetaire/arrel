@@ -10,6 +10,7 @@ const path = require('path');
 const state = require('./state');
 const {links} = require('./records');
 const {UserError} = require('./errors');
+const source = require('./source');
 
 const KNOT_VERSION = '3.5.10';
 // The official image for ns2 (Debian based, amd64 and arm64)
@@ -49,11 +50,16 @@ const RRL_BLOCK = [
 ];
 
 // ns1: authoritative only (Knot never recurses), signs every zone.
-function primaryConfig(current, {dataDir = state.DATA_DIR, runDir = RUN_DIR, port = LISTEN_PORT} = {}) {
+function primaryConfig(current, {dataDir = state.DATA_DIR, runDir = RUN_DIR, port = LISTEN_PORT, gateway = source.gatewayIp} = {}) {
   const {settings, zones, tsig} = current;
   // ns2's address for NOTIFY and transfers: public, or on the tunnel
-  const ns2 = links(settings).secondary;
+  const {secondary: ns2, tunnel} = links(settings);
   const withNs2 = Boolean(ns2 && tsig);
+  // Over Tailscale, the Umbrel's tailscaled rewrites the source of traffic it
+  // passes on to a container (its SNAT, on by default), so ns2's transfers
+  // reach Knot from this container's gateway, not from ns2's 100.x address.
+  // The transfer key still has to match.
+  const transferFrom = tunnel && gateway && gateway !== ns2 ? `[ ${ns2}, ${gateway} ]` : ns2;
   const lines = [
     '# Written by Arrel from its settings. Edits here are overwritten.',
     'server:',
@@ -88,7 +94,7 @@ function primaryConfig(current, {dataDir = state.DATA_DIR, runDir = RUN_DIR, por
       '',
       'acl:',
       '  - id: ns2-transfer',
-      `    address: ${ns2}`,
+      `    address: ${transferFrom}`,
       `    key: ${tsig.name}`,
       '    action: transfer',
       '',

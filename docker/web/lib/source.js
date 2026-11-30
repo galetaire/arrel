@@ -78,4 +78,4 @@ function describe() {
     : `Accepting connections from: ${[...staticTrusted].join(', ')}${PROXY_HOST ? `, ${PROXY_HOST}` : ''}`;
 }
 
-module.exports = {isTrustedSource, describe};
+module.exports = {isTrustedSource, describe, gatewayIp};

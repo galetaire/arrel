@@ -171,9 +171,14 @@ const TUNNEL = {
 };
 
 test('tunnel: transfers and NOTIFY over the tunnel addresses, both ways', () => {
-  const primary = knot.primaryConfig(TUNNEL, {dataDir: '/data', runDir: '/tmp/k'});
+  const primary = knot.primaryConfig(TUNNEL, {dataDir: '/data', runDir: '/tmp/k', gateway: null});
   assert.match(primary, /- id: ns2\n {4}address: 100\.64\.1\.20@53/);
   assert.match(primary, /- id: ns2-transfer\n {4}address: 100\.64\.1\.20\n/);
+  // On an Umbrel, tailscaled's SNAT makes ns2's transfers arrive from the container's gateway
+  const umbrel = knot.primaryConfig(TUNNEL, {dataDir: '/data', runDir: '/tmp/k', gateway: '10.21.0.1'});
+  assert.match(umbrel, /- id: ns2-transfer\n {4}address: \[ 100\.64\.1\.20, 10\.21\.0\.1 \]\n {4}key: arrel-ns2/);
+  // With a router forward the source address is kept: ns2's public IP only
+  assert.match(knot.primaryConfig(STATE, {dataDir: '/data', runDir: '/tmp/k', gateway: '10.21.0.1'}), /- id: ns2-transfer\n {4}address: 198\.51\.100\.20\n/);
   assert.doesNotMatch(primary, /198\.51\.100\.20/);
   const secondary = knot.secondaryConfig(TUNNEL);
   assert.match(secondary, /- id: ns1\n {4}address: 100\.64\.1\.10@5354/);
@@ -183,7 +188,7 @@ test('tunnel: transfers and NOTIFY over the tunnel addresses, both ways', () => 
 });
 
 test('Knot accepts the tunnel configurations', {skip: !haveKnot && 'Knot is not installed here'}, () => {
-  confCheck(knot.primaryConfig(TUNNEL, {dataDir: os.tmpdir(), runDir: os.tmpdir()}));
+  confCheck(knot.primaryConfig(TUNNEL, {dataDir: os.tmpdir(), runDir: os.tmpdir(), gateway: '10.21.0.1'}));
   confCheck(knot.secondaryConfig(TUNNEL));
 });
 

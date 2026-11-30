@@ -4,7 +4,7 @@ name: Arrel
 tagline: Hold your Handshake names' DNSSEC key yourself
 icon: https://raw.githubusercontent.com/galetaire/arrel/main/arrel-dns/arrel.svg
 category: networking
-version: "0.2.0"
+version: "0.2.1"
 port: 4753
 description: >-
   Arrel keeps the DNS zones of your Handshake (HNS) names on your own Umbrel
@@ -43,6 +43,12 @@ repo: https://github.com/galetaire/arrel
 support: https://github.com/galetaire/arrel/issues
 gallery: []
 releaseNotes: >-
+  Fixes the Tailscale tunnel on a real Umbrel: the public server's copies of
+  your zones were refused, because the Umbrel's Tailscale passes them on from
+  a different address. Download nothing again: update Arrel and the server
+  copies the zones within a minute.
+
+
   Clau publishes its records here itself. Pair it on the Connection page
   (Apps that publish records) and paste the code into Clau's settings: its
   sign-in address (_idmanager) and Nostr key (_nostr) go live at once, and a
