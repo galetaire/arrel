@@ -180,7 +180,7 @@ CHECKS="$(api POST "/api/zones/$ZONE/checks")"
 status_of() { echo "$CHECKS" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s).checks.find(c=>c.id===process.argv[1]);console.log(c?c.status:'missing')})" "$1"; }
 if [ "$MODE" = tunnel ]; then
   IDS="knot key ns1-soa ns1-key ns1-closed ns2-soa ns2-key ns2-closed chain-validates"
-  [ "$(status_of ns1-public)" = skip ] || fail "the public ns1 check is skipped for a hidden primary"
+  [ "$(status_of ns1-public)" = info ] || fail "the public ns1 check is an info note for a hidden primary"
 else
   IDS="knot key ns1-soa ns1-key ns1-closed ns1-public-soa ns1-public-key ns2-soa ns2-key ns2-closed chain-validates"
 fi
