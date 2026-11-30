@@ -524,8 +524,8 @@ function showChecks(list) {
   const box = document.getElementById('checks');
   if (!box) return;
   const passed = list.filter(c => c.status === 'ok').length;
-  const counted = list.filter(c => c.status !== 'skip').length;
-  const glyph = {ok: 'check', warn: 'bang', fail: 'x', skip: 'info'};
+  const counted = list.filter(c => c.status !== 'skip' && c.status !== 'info').length;
+  const glyph = {ok: 'check', warn: 'bang', fail: 'x', skip: 'info', info: 'info'};
   box.innerHTML = `<div class="score"><strong>${passed}<span>/${counted}</span></strong><span>passed</span></div>
     <ul class="checks">${list.map(c => `<li><span class="check-icon ${c.status === 'skip' ? 'warn' : c.status}">${icon(glyph[c.status])}</span>
       <span><strong>${esc(c.title)}</strong><span class="detail">${esc(c.detail)}</span></span></li>`).join('')}</ul>`;

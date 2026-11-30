@@ -375,6 +375,7 @@ details.more p { font-size: 14px; }
 .check-icon.ok { background: var(--ok); }
 .check-icon.warn { background: var(--warn-strong); }
 .check-icon.fail { background: var(--fail-strong); }
+.check-icon.info { background: var(--muted); }
 :root[data-theme="dark"] .check-icon { color: #121417; }
 
 .downloads { display: flex; flex-direction: column; }

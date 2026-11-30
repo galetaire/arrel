@@ -77,7 +77,7 @@ async function run(ctx) {
   // The outside checks wait on timeouts when a server is down: run them side by side
   const [ns1Public, ns2, chain] = await Promise.all([
     isTunnel(settings)
-      ? [check('ns1-public', 'ns1 is a hidden primary', 'skip', 'Through the tunnel nothing is forwarded on your router: ns1 serves only ns2, and only ns2 is public. ns2 having the current zone below shows the tunnel works.')]
+      ? [check('ns1-public', 'ns1 is a hidden primary', 'info', 'Through the tunnel nothing is forwarded on your router: ns1 serves only ns2, and only ns2 is public. ns2 having the current zone below shows the tunnel works.')]
       : settings.homeIp
       ? serverChecks({
         prefix: 'ns1-public', label: `ns1 at ${settings.homeIp}`, server: {host: settings.homeIp, port: settings.primaryPort},

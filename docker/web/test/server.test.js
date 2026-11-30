@@ -308,6 +308,6 @@ test('API with Knot', {skip: !haveKnot && 'Knot is not installed here'}, async t
     assert.strictEqual(kit.tunnel, true);
     assert.match(kit.files['knot.conf'], /address: 100\.64\.1\.10@\d+/);
     const checks = (await call('POST', '/api/zones/galetaire/checks')).json.checks;
-    assert.strictEqual(checks.find(c => c.id === 'ns1-public').status, 'skip');
+    assert.strictEqual(checks.find(c => c.id === 'ns1-public').status, 'info');
   });
 });
