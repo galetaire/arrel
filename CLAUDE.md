@@ -67,7 +67,7 @@ themes in the browser pane.
 4. On Castell's VPS: free port 53, run the kit, add the Tailscale rules if
    the tailnet restricts traffic; run the checks (watch that NOTIFY crosses
    tailscale0; otherwise ns2 still refreshes every 10 minutes).
-5. Move one name from Yeil (README "Moving a name from Yeil"): import,
+5. Move one name from Yeil (README "Moving a name to Arrel"): import,
    compare, first Bob update keeping Yeil's DS, second update a day later.
    Then point Castell's DNS server at ns1/ns2.
 
