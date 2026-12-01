@@ -121,8 +121,7 @@ those limits.
 ## Out of scope for v0.1 (v0.2 and later)
 
 - Clau and Castell publishing their records into Arrel automatically (A,
-  TLSA, `_idmanager`, `_auth`, `_nostr`) instead of copying them. (Clau: done
-  in v0.2.0, below.)
+  TLSA, `_idmanager`, `_auth`, `_nostr`) instead of copying them.
 - Several VPSes, IPv6 glue, key rollover of the KSK/CSK.
 - Serving names without a home connection at all (hidden primary).
 
@@ -183,6 +182,15 @@ Arrel needs a router port, the answer became a second mode (DESIGN had put
 | Same VPS as Castell | Yes: Castell's proxy uses TCP 443, ns2 port 53 | One server; its outage already takes the sites down |
 | Trade-off | One public nameserver | Accepted for a private home IP; a second public ns would need a second server |
 | Tests | `MODE=tunnel test/e2e/run.sh`: an internal Docker network as the tailnet; ns2 must transfer from ns1's tunnel address; only ns2 in the zone; validation from ns2 and from ns1 alone; NOTIFY+IXFR over the tunnel. Unit tests for both configs, the zone, the chain plan and the kit | Both modes run in the workflow |
+
+### v0.2.5: the Clau pairing removed (1 Dec 2026)
+
+Decided with the owner: Arrel and Clau are no longer paired. The app API
+(port 3001), pairing codes, pending passkeys and the "from Clau" marking are
+gone; Clau's records are added in Arrel like any other. Records Clau already
+published stay in the zone as ordinary records; an old `apps` entry or
+`pending` list in `state.json` is ignored. The v0.2.0 notes below stay as
+history.
 
 ### v0.2.1: the tunnel on a real Umbrel (30 Nov 2026)
 

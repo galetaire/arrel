@@ -23,18 +23,13 @@ dependency-free Node 22 server, `lib/source.js` request-source check, an
 first), image tag = app version. Knot DNS is the family's first deliberate
 dependency (authoritative DNSSEC is security-critical: no hand-written signer).
 
-## State: v0.2.0 (29 Nov 2026), on GitHub (galetaire/arrel)
+## State: v0.2.5 (1 Dec 2026), on GitHub (galetaire/arrel)
 
 - App id `arrel-dns`, store id `arrel`, image `ghcr.io/galetaire/arrel`.
 - Two modes (Connection): `router` (ns1 public at the home IP, router forward
   53 → 5354) or `tunnel` (no forward; ns1 is a hidden primary, ns2 copies over
   Tailscale from <Umbrel 100.x>:5354; only ns2 in the zone and on chain). The
   owner uses Tailscale for Castell's VPS and will use the same VPS as ns2.
-- Clau publishes into Arrel (v0.2.0, lib/apps.js): paired with a code from
-  Connection, over an internal-only app port 3001 (`arrel-dns_server_1:3001`).
-  `_idmanager`/`_nostr` live at once; a passkey (`<prefix>._auth`) waits in
-  `zone.pending` until approved on the name's page. Clau's side:
-  `clau/docker/web/lib/arrel.js`.
 - One container: `server.js` supervises knotd (lib/knot.js), writes
   `knot.conf` and the unsigned zone files from `state.json`, runs
   knotc/keymgr/kdig/kzonecheck in the same container.
@@ -50,8 +45,7 @@ dependency (authoritative DNSSEC is security-critical: no hand-written signer).
   (`arrel-theme` in localStorage, else the system setting); CSP forbids inline
   scripts and style attributes.
 
-Tested: `test/run-in-docker.sh` (45 tests, real knotd), `test/e2e/clau.sh`
-(both real images), `test/e2e/run.sh`
+Tested: `test/run-in-docker.sh` (37 tests, real knotd), `test/e2e/run.sh`
 and `MODE=tunnel test/e2e/run.sh` (ns1 + ns2 from the kit + unbound
 validating against the DS only; wrong DS fails; NOTIFY/IXFR), amd64 build, arm64 build under emulation, key backup
 restore (same DS), import/compare against the real a.ns.yeil.org, UI in both
@@ -73,9 +67,9 @@ themes in the browser pane.
 
 ## Roadmap
 
-- Castell publishes its A and TLSA records into Arrel the same way (a second
-  entry in lib/apps.js; A at a site's name is more sensitive than TXT: decide
-  with the owner whether it waits for approval).
+- Apps publishing their records into Arrel: built for Clau in v0.2.0 and
+  removed in v0.2.5 at the owner's request (see DESIGN.md). Clau's and
+  Castell's records are added by hand or with the import.
 - Catalog zones (RFC 9432) so ns2 picks up new names without a new knot.conf.
 - A restore-key button; IPv6 glue (GLUE6); several secondaries; a manual
   key rollover flow.

@@ -1,8 +1,7 @@
 'use strict';
 
 // Arrel's data folder (/data in the container, ~/umbrel/app-data/arrel-dns/data on the Umbrel):
-//   state.json        settings, the zones and their records (and pending ones from apps),
-//                     the ns2 TSIG key, the paired apps (a hash of each one's code)
+//   state.json        settings, the zones and their records, the ns2 TSIG key
 //   zones/<name>.zone the unsigned zone files, written from state.json (Knot signs them in memory)
 //   knot/knot.conf    Knot's configuration, written from state.json
 //   knot/keys/        Knot's KASP database: the DNSSEC private keys (keys/*.pem) and their timing
@@ -54,8 +53,6 @@ function load() {
     settings: {...DEFAULT_SETTINGS, ...raw.settings},
     zones: raw.zones || [],
     tsig: raw.tsig || null,
-    // Apps paired to publish records (lib/apps.js): {clau: {tokenHash, paired, lastUsed}}
-    apps: raw.apps || {},
   };
 }
 

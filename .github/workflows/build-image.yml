@@ -28,8 +28,6 @@ jobs:
         run: SKIP_BUILD=1 test/e2e/run.sh
       - name: End-to-end test (Tailscale tunnel, hidden primary)
         run: SKIP_BUILD=1 MODE=tunnel test/e2e/run.sh
-      - name: End-to-end test (Clau publishing into Arrel)
-        run: git clone --depth 1 https://github.com/galetaire/clau.git ../clau && test/e2e/clau.sh
 
   resolve:
     runs-on: ubuntu-latest

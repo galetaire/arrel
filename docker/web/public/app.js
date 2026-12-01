@@ -168,19 +168,12 @@ function renderOverview() {
       <div class="banner-body"><h2>Knot is not running</h2><p>Your names are not being served from this Umbrel.</p></div>
       <a class="button" href="#/log">Knot log</a></div>`);
   }
-  const waiting = data.zones.filter(z => z.pendingCount);
-  if (waiting.length) {
-    banners.push(`<div class="card banner attention"><span class="banner-icon warn">${icon('key')}</span>
-      <div class="banner-body"><h2>Waiting for your approval</h2><p>${waiting.map(z => `<a href="${zonePath(z.name)}">${esc(z.name)}</a> (${plural(z.pendingCount, 'record')})`).join(', ')}:
-        Clau sent a new passkey. Approve it only if you just made it.</p></div>
-      <a class="button primary" href="${zonePath(waiting[0].name)}">Review</a></div>`);
-  }
   const cards = data.zones.map(zone => {
     const state = zoneState(zone);
     const ds = zone.ds[0];
     return `<a class="site-card" href="${zonePath(zone.name)}">
       <div class="site-card-top"><span class="site-card-name">${esc(zone.name)}/</span><span class="dot ${state}"></span></div>
-      <div class="site-card-foot"><span>${plural(zone.recordCount, 'record')}${zone.pendingCount ? ` · <strong>${zone.pendingCount} to approve</strong>` : ''}</span><span class="mono">${ds ? `DS tag ${ds.keyTag}` : 'no key yet'}</span></div>
+      <div class="site-card-foot"><span>${plural(zone.recordCount, 'record')}</span><span class="mono">${ds ? `DS tag ${ds.keyTag}` : 'no key yet'}</span></div>
       <div class="site-card-foot"><span>${zone.signed ? `Signed, serial ${zone.serial}` : 'Not signed'}</span><span>${zone.lastCheck ? `checked ${new Date(zone.lastCheck.at).toLocaleDateString()}` : 'unchecked'}</span></div>
     </a>`;
   }).join('');
@@ -248,7 +241,6 @@ async function renderZone(name) {
 
     <div class="columns">
       <div class="col-main">
-        ${pendingSection(zone)}
         <section class="card" id="records-card">
           <div class="card-head"><h2>Records</h2><span class="muted small">Default TTL 3600 s</span></div>
           <div class="table-wrap"><table class="rr"><thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th></th></tr></thead>
@@ -306,31 +298,11 @@ async function renderZone(name) {
   wireZone(zone);
 }
 
-// Records an app (Clau) sent that wait for the owner. A passkey can sign in as
-// you, and Clau's page that makes them is public: say so plainly.
-function pendingSection(zone) {
-  if (!zone.pending.length) return '';
-  const items = zone.pending.map(p => `<div class="pending-item">
-      <div class="pending-main"><strong>${esc(p.fromLabel)} sent a ${esc(p.what)}</strong>
-        ${p.label ? `<span class="pill warn">code <span class="mono">${esc(p.label)}</span></span>` : ''}
-        <div class="small muted">${new Date(p.at).toLocaleString()} · <code>${esc(p.name)}</code> TXT</div>
-        <details class="more"><summary>Record</summary><pre class="code">${esc(p.value)}</pre></details></div>
-      <div class="actions"><button type="button" class="primary" data-approve="${esc(p.id)}">${icon('check')}Approve</button>
-        <button type="button" class="danger" data-reject="${esc(p.id)}">${icon('x')}Reject</button></div></div>`).join('');
-  return `<section class="card attention-card">
-    <div class="card-head"><h2>Waiting for your approval</h2></div>
-    <p class="lead">A passkey in ${esc(zone.name)}'s zone can sign in as you. Clau's page that makes them is public, so approve one only if
-      <strong>you</strong> just made it, and its code matches the one your device showed.</p>
-    ${items}
-    <p class="small muted">Unapproved suggestions disappear after 7 days.</p>
-  </section>`;
-}
-
 function recordRows(zone) {
   const managed = zone.managed.map(r => `<tr class="managed"><td class="n">${esc(r.name)}</td><td class="t"><span class="rtype">${r.type}</span></td>
     <td class="v">${esc(r.value)}</td><td></td><td class="act small">by Arrel</td></tr>`);
   const own = zone.records.map(r => `<tr data-id="${esc(r.id)}"><td class="n">${esc(r.name)}</td><td class="t"><span class="rtype">${r.type}</span></td>
-    <td class="v">${esc(r.value)}${r.source ? ` <span class="pill small-pill">from ${esc(r.source === 'clau' ? 'Clau' : r.source)}</span>` : ''}</td><td class="small">${r.ttl || ''}</td>
+    <td class="v">${esc(r.value)}</td><td class="small">${r.ttl || ''}</td>
     <td class="act"><button type="button" class="icon-only" data-edit="${esc(r.id)}" aria-label="Edit">${icon('edit')}</button>
     <button type="button" class="icon-only danger" data-delete="${esc(r.id)}" aria-label="Delete">${icon('trash')}</button></td></tr>`);
   return [...managed, ...own].join('');
@@ -411,23 +383,6 @@ function wireZone(zone) {
     button.onclick = () => busy(button, async () => {
       await api('DELETE', `${zoneUrl(name)}/records/${encodeURIComponent(button.dataset.delete)}`);
       toast('Record removed.');
-      await refresh();
-      renderZone(name);
-    });
-  }
-
-  for (const button of app.querySelectorAll('[data-approve]')) {
-    button.onclick = () => busy(button, async () => {
-      await api('POST', `${zoneUrl(name)}/pending/${encodeURIComponent(button.dataset.approve)}/approve`);
-      toast('Approved. Knot signed the record.');
-      await refresh();
-      renderZone(name);
-    }, 'Approving…');
-  }
-  for (const button of app.querySelectorAll('[data-reject]')) {
-    button.onclick = () => busy(button, async () => {
-      await api('DELETE', `${zoneUrl(name)}/pending/${encodeURIComponent(button.dataset.reject)}`);
-      toast('Rejected.');
       await refresh();
       renderZone(name);
     });
@@ -581,9 +536,7 @@ function renderConnection() {
         <li>Give the Umbrel a fixed LAN address in the router (a DHCP reservation), so the forward keeps working.</li>
         <li>Checking ns1 at your public IP from inside your home fails on routers without hairpin NAT. ns2 having the current zone proves the forward works.</li>
       </ul>
-    </div>`}
-    ${appsCard()}`);
-  wireApps();
+    </div>`}`);
   const form = document.getElementById('settings-form');
   const showMode = () => {
     const mode = form.querySelector('input[name=reach]:checked').value;
@@ -606,45 +559,6 @@ function renderConnection() {
       renderConnection();
     });
   };
-}
-
-// Pairing Clau (and later other apps on this Umbrel)
-let shownCode = null;
-function appsCard() {
-  const rows = data.apps.map(a => `<div class="app-row">
-      <div><strong>${esc(a.label)}</strong>
-        <div class="small muted">${a.paired ? `Paired ${new Date(a.pairedAt).toLocaleDateString()}${a.lastUsed ? `, last sent records ${new Date(a.lastUsed).toLocaleString()}` : ', no records sent yet'}` : 'Not paired'}</div></div>
-      <div class="actions">${a.paired ? `<button type="button" data-pair="${esc(a.id)}">${icon('refresh')}New code</button>
-        <button type="button" class="danger" data-unpair="${esc(a.id)}">Unpair</button>` : `<button type="button" class="primary" data-pair="${esc(a.id)}">${icon('chain')}Pair</button>`}</div>
-    </div>
-    ${shownCode && shownCode.id === a.id ? `<div class="pair-code"><p><strong>Paste this code into ${esc(a.label)}'s Settings → Arrel.</strong> Arrel shows it only now; a new code replaces it.</p>
-      ${codeBlock(shownCode.code)}<p class="small muted">${esc(a.label)} reaches Arrel at <code>${esc(data.appAddress)}</code> on the Umbrel's internal network: no port is opened.</p></div>` : ''}`).join('');
-  return `<div class="card">
-    <h2>Apps that publish records</h2>
-    <p class="lead">Clau can put its sign-in records here itself: its sign-in address (<code>_idmanager</code>) and Nostr key (<code>_nostr</code>) go live at once.
-      A new <strong>passkey</strong> (<code>…._auth</code>) waits for your approval on the name's page. The code allows only those names, never A, NS or DS records.</p>
-    ${rows}
-  </div>`;
-}
-
-function wireApps() {
-  for (const button of app.querySelectorAll('[data-pair]')) {
-    button.onclick = () => busy(button, async () => {
-      const result = await api('POST', `/api/apps/${button.dataset.pair}/pair`);
-      shownCode = {id: button.dataset.pair, code: result.code};
-      await refresh();
-      renderConnection();
-      shownCode = null;
-    });
-  }
-  for (const button of app.querySelectorAll('[data-unpair]')) {
-    button.onclick = () => busy(button, async () => {
-      await api('DELETE', `/api/apps/${button.dataset.unpair}`);
-      toast('Unpaired. Its records stay in your zones.');
-      await refresh();
-      renderConnection();
-    });
-  }
 }
 
 // ---------- ns2 ----------

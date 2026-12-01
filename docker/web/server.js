@@ -3,15 +3,12 @@
 // Arrel: keeps your Handshake names' zones on your Umbrel, signs them with a
 // DNSSEC key that never leaves it (Knot DNS), and serves them as ns1.
 // This server is the web UI and API, and it runs knotd (lib/knot.js).
-// A second listener (APP_PORT, never published on the host) takes records
-// from paired apps on this Umbrel, like Clau (lib/apps.js).
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
 const http = require('http');
 const path = require('path');
 
-const apps = require('./lib/apps');
 const chain = require('./lib/chain');
 const checks = require('./lib/checks');
 const importer = require('./lib/importer');
@@ -25,8 +22,6 @@ const {sameDs} = require('./lib/dnssec');
 const {UserError} = require('./lib/errors');
 
 const PORT = Number(process.env.PORT || 3000);
-// For apps on the Umbrel's network, e.g. Clau at http://arrel-dns_server_1:3001
-const APP_PORT = Number(process.env.ARREL_APP_PORT || 3001);
 // The host port Knot is published on (docker-compose.yml), for the router instructions
 const DNS_HOST_PORT = Number(process.env.ARREL_DNS_HOST_PORT || 5354);
 // Where this server asks Knot (same container)
@@ -97,7 +92,6 @@ async function zoneSummary(zone, status, keys) {
     name: zone.name,
     created: zone.created,
     recordCount: zone.records.length,
-    pendingCount: apps.prunePending({...zone}).length,
     serial: status.serial,
     signed: status.ok,
     ds: keys.ds,
@@ -111,29 +105,12 @@ async function zoneView(current, zone) {
     ...await zoneSummary(zone, status, keys),
     resign: status.resign,
     records: zone.records,
-    pending: pendingView(zone),
     managed: managedRecords(current, zone),
     dnskey: keys.dnskey,
     keys: keys.keys.map(({id, tag, role, algorithm, timers}) => ({id, tag, role, algorithm, created: Number(timers.created) || null})),
     chain: chain.plan(zone.name, current.settings, keys.ds, zone.chainDs || []),
     chainDs: zone.chainDs || [],
   };
-}
-
-// Records apps suggested, waiting for the owner
-function pendingView(zone) {
-  return apps.prunePending({...zone}).map(p => {
-    const app = apps.APPS[p.from];
-    const rule = app && app.owners.find(r => r.re.test(p.name));
-    return {...p, fromLabel: app ? app.label : p.from, what: rule ? rule.what : 'record', label: apps.passkeyLabel(p.value)};
-  });
-}
-
-function appsView(current) {
-  return Object.entries(apps.APPS).map(([id, app]) => {
-    const paired = current.apps[id] || {};
-    return {id, label: app.label, paired: !!paired.tokenHash, pairedAt: paired.paired || null, lastUsed: paired.lastUsed || null};
-  });
 }
 
 // The records Arrel writes itself, shown read-only
@@ -222,8 +199,6 @@ route('GET', /^\/api\/state$/, async () => {
     knot: {...await knot.status(), version: knot.KNOT_VERSION},
     zones: await Promise.all(current.zones.map(zone => zoneSummary(zone))),
     kitReady: kit.missing(current.settings, current.zones).length === 0,
-    apps: appsView(current),
-    appAddress: process.env.ARREL_APP_ADDRESS || `arrel-dns_server_1:${APP_PORT}`,
   };
 });
 
@@ -328,45 +303,6 @@ route('DELETE', /^\/api\/zones\/([^/]+)\/records\/([^/]+)$/, async ({params}) =>
   zone.records = zone.records.filter(r => r.id !== params[1]);
   if (zone.records.length === before) throw new UserError('That record is gone: reload the page.');
   return {ok: true};
-}));
-
-// Records an app suggested: the owner approves (it goes live) or rejects them
-route('POST', /^\/api\/zones\/([^/]+)\/pending\/([^/]+)\/approve$/, async ({params}) => changeRecords(params[0], zone => {
-  const item = apps.prunePending(zone).find(p => p.id === params[1]);
-  if (!item) throw new UserError('That suggestion is gone: reload the page.');
-  zone.pending = zone.pending.filter(p => p !== item);
-  if (zone.records.some(r => r.name === item.name && r.type === item.type && r.value === item.value)) return {ok: true};
-  const record = records.normalizeRecord({name: item.name, type: item.type, value: item.value, id: crypto.randomUUID()}, zone.name, zone.records);
-  zone.records.push({...record, source: item.from});
-  console.log(`[Arrel] Approved ${item.name}.${zone.name} from ${item.from}`);
-  return record;
-}));
-
-route('DELETE', /^\/api\/zones\/([^/]+)\/pending\/([^/]+)$/, async ({params}) => state.withLock(async () => {
-  const current = state.load();
-  const zone = findZone(current, params[0]);
-  const before = apps.prunePending(zone).length;
-  zone.pending = zone.pending.filter(p => p.id !== params[1]);
-  if (zone.pending.length === before) throw new UserError('That suggestion is gone: reload the page.');
-  state.save(current);
-  return {ok: true};
-}));
-
-// Pairing an app: the code is shown once; Arrel keeps only its hash
-route('POST', /^\/api\/apps\/([a-z]+)\/pair$/, async ({params}) => state.withLock(async () => {
-  if (!apps.APPS[params[0]]) throw new UserError('Arrel does not know that app.');
-  const current = state.load();
-  const code = apps.newToken();
-  current.apps[params[0]] = {tokenHash: apps.hashToken(code), paired: new Date().toISOString()};
-  state.save(current);
-  return {code, apps: appsView(current)};
-}));
-
-route('DELETE', /^\/api\/apps\/([a-z]+)$/, async ({params}) => state.withLock(async () => {
-  const current = state.load();
-  delete current.apps[params[0]];
-  state.save(current);
-  return {apps: appsView(current)};
 }));
 
 // Import, step 1: what the old DNS host has (nothing changes yet)
@@ -521,70 +457,6 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, {error: 'Not found'});
 });
 
-// ---------- the app listener ----------
-//
-// Paired apps (Clau) send their records here with their code as a bearer
-// token. What each app may write, and what waits for approval: lib/apps.js.
-
-const appRoutes = [];
-const appRoute = (method, pattern, handler) => appRoutes.push({method, pattern, handler});
-
-async function appChange(appId, zoneName, change) {
-  return state.withLock(async () => {
-    const current = state.load();
-    const zone = current.zones.find(z => z.name === String(zoneName).toLowerCase());
-    if (!zone) throw new UserError(`${zoneName} is not in Arrel.`);
-    zone.pending = zone.pending || [];
-    const result = change(zone);
-    if (result.changed) {
-      await apply(current, {changedZones: [zone.name]});
-      current.apps[appId] = {...current.apps[appId], lastUsed: new Date().toISOString()};
-      state.save(current);
-    }
-    return {zone: zone.name, records: apps.appRecords(appId, zone), status: result.status};
-  });
-}
-
-appRoute('GET', /^\/v1\/zones$/, async ({app}) => {
-  const current = state.load();
-  return {app, zones: current.zones.map(zone => ({name: zone.name, records: apps.appRecords(app, zone)}))};
-});
-
-appRoute('PUT', /^\/v1\/zones\/([^/]+)\/records\/([^/]+)$/, async ({app, params, body}) => appChange(app, params[0], zone => {
-  const result = apps.putRecord(app, zone, params[1], body.value, {
-    normalize: (input, others) => records.normalizeRecord(input, zone.name, others),
-    newId: () => crypto.randomUUID(),
-  });
-  if (result.changed) console.log(`[Arrel] ${apps.APPS[app].label} ${result.status === 'pending' ? 'suggested' : 'set'} ${params[1]}.${zone.name}`);
-  return result;
-}));
-
-appRoute('POST', /^\/v1\/zones\/([^/]+)\/records\/([^/]+)\/remove$/, async ({app, params, body}) => appChange(app, params[0], zone => {
-  const result = apps.removeRecord(app, zone, params[1], body.value);
-  if (result.changed) console.log(`[Arrel] ${apps.APPS[app].label} removed a record at ${params[1]}.${zone.name}`);
-  return result;
-}));
-
-const appServer = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const token = (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1];
-  const app = apps.appForToken(state.load().apps, token);
-  if (!app) return sendJson(res, 401, {error: 'Pair this app on Arrel\'s Connection page and enter its code.'});
-  for (const {method, pattern, handler} of appRoutes) {
-    const match = method === req.method && pattern.exec(url.pathname);
-    if (!match) continue;
-    try {
-      const body = method === 'GET' ? {} : await readJson(req);
-      return sendJson(res, 200, await handler({app, params: match.slice(1).map(decodeURIComponent), body}));
-    } catch (e) {
-      if (e instanceof UserError) return sendJson(res, 400, {error: e.message});
-      console.error(`[Arrel] app ${app} ${req.method} ${url.pathname}:`, e);
-      return sendJson(res, 500, {error: e.message});
-    }
-  }
-  sendJson(res, 404, {error: 'Not found'});
-});
-
 async function main() {
   fs.mkdirSync(state.ZONES_DIR, {recursive: true});
   fs.mkdirSync(state.KASP_DIR, {recursive: true});
@@ -602,14 +474,12 @@ async function main() {
     console.log(`[Arrel] Listening on port ${PORT}. Data folder: ${state.DATA_DIR}`);
     console.log(`[Arrel] ${source.describe()}`);
   });
-  appServer.listen(APP_PORT, () => console.log(`[Arrel] Records from paired apps on port ${APP_PORT}`));
 }
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
     knot.stop();
     server.close();
-    appServer.close();
     setTimeout(() => process.exit(0), 1500).unref();
   });
 }
@@ -619,4 +489,4 @@ if (require.main === module) main().catch(e => {
   process.exit(1);
 });
 
-module.exports = {server, appServer, main, apply};
+module.exports = {server, main, apply};

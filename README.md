@@ -18,7 +18,6 @@ For each name, Arrel:
 - shows the **DS and DNSKEY**, and a **key backup** download;
 - shows the exact **on-chain records for Bob Wallet** (GLUE4 for ns1 and ns2, DS), also as hsd JSON, and during a move the first update that keeps the old DS;
 - generates the **ns2 kit**: `docker-compose.yml` + `knot.conf` for a Knot secondary on a VPS, with the TSIG key and step-by-step instructions;
-- takes **Clau's records** from Clau itself once you pair them: its sign-in address and Nostr key go live at once, a new passkey waits for your approval ([below](#clau-publishes-its-records));
 - **checks** everything: Knot signing, ns1 here, ns1 at your public IP, ns2 (current serial, your key, signed), that neither answers for other names, and through Dit what the chain says (DS, delegation) and whether the zone **validates from the chain down**.
 
 What stays manual:
@@ -77,19 +76,6 @@ Like Castell's VPS tunnel, Arrel can work with **nothing forwarded on your route
 
 **Why host port 5354?** Port 53 on the Umbrel belongs to Dit (your home's resolver, which must never be exposed), and 5353 is mDNS. The router maps the public port 53 to 5354, so the internet still asks on 53.
 
-## Clau publishes its records
-
-[Clau](https://github.com/galetaire/clau) (Login with Handshake, Nostr signer) needs TXT records in your name's zone. Paired with Arrel, it puts them there itself instead of you copying them:
-
-1. In Arrel, **Connection → Apps that publish records → Pair** next to Clau. Arrel shows a code once (it keeps only its hash).
-2. In Clau, **Settings → Arrel**: paste the code and save. Clau reaches Arrel at `arrel-dns_server_1:3001` on the Umbrel's internal Docker network; that port is never published on the host.
-3. In Clau's **Names & passkeys** and **Nostr** pages, **Publish in Arrel** puts `_idmanager` and `_nostr` in the zone at once.
-4. When you add a passkey on Clau's sign-in page, the page sends its `<prefix>._auth` record to Arrel and shows a short code. Arrel's overview and the name's page show it under **Waiting for your approval** with the same code: **Approve** signs and serves it, **Reject** drops it.
-
-Why a passkey waits: it can sign in as you, and the page that makes passkeys is public, so anyone could make one. Arrel never publishes one without your click, so even a broken-into Clau can only suggest. Clau's code can write only `_idmanager`, `_nostr` and `<16 hex>._auth` TXT records, never A, NS or DS. Removing a passkey needs no approval (it only takes access away). Unapproved suggestions expire after 7 days, at most 10 per name, and Clau sends at most 20 an hour.
-
-`test/e2e/clau.sh` runs both real images with their Umbrel container names: pairing, `_idmanager` live and signed, a passkey from Clau's public port held until approved, then served signed, and Clau's code refused for `www`.
-
 ## Moving a name to Arrel without downtime
 
 From any DNS host. If the name is signed there, Arrel's DS joins the old one on chain first, and the old one leaves later.
@@ -125,14 +111,13 @@ In the umbrelOS App Store, open **Community App Stores**, add `https://github.co
 - `state.json` holds the ns2 TSIG secret, and `knot.conf` on the VPS too: keep that file private (`chmod 600`).
 - The UI only accepts connections routed by Umbrel (`lib/source.js`, as in Castell), and changes need an `X-Arrel` header a cross-site form can't send. A strict Content-Security-Policy forbids inline scripts.
 - Never forward Dit's ports (53, 5300 on the Umbrel). Only 5354, Arrel's.
-- Apps on the Umbrel reach Arrel's app port (3001, internal only) with a pairing code; without one they get nothing. A code writes only its app's own TXT names, and a passkey from Clau always waits for your approval. **Unpair** or **New code** on the Connection page stops an old code at once.
 
-## Known limits
+## Known limits (v0.1)
 
 - **IPv4 only** (GLUE4); no IPv6 glue yet.
 - **One ns2.** With the Tailscale tunnel it is the only public nameserver. Adding a name means downloading `knot.conf` again for the VPS (catalog zones could remove this step).
 - No automatic key rollover, by design; no rollover button yet either.
-- Castell doesn't publish into Arrel yet: copy its A and TLSA records by hand or with the import. Clau does (above), for names that are zones of their own in Arrel.
+- Clau and Castell don't publish into Arrel: copy their records (A, TLSA, `_idmanager`, `_auth`, `_nostr`) by hand or with the import.
 - The chain checks need a validating Handshake resolver: Dit on the same Umbrel (`host.docker.internal:5300`) by default.
 - A name added to a zone can stay "missing" for up to 5 minutes at resolvers that recently got an NSEC denial covering it (the SOA's negative TTL).
 
@@ -143,7 +128,6 @@ cd docker/web && npm test            # pure tests; the Knot ones skip without Kn
 test/run-in-docker.sh                # all unit and API tests in the image, with a real knotd
 test/e2e/run.sh                      # end to end (below)
 MODE=tunnel test/e2e/run.sh          # the same with the Tailscale tunnel (hidden primary)
-test/e2e/clau.sh                     # Clau publishing into Arrel (needs ../clau or CLAU_IMAGE)
 ```
 
 The end-to-end test builds the image and starts, on a Docker network: Arrel as ns1; a Knot secondary from Arrel's own downloaded kit (`cznic/knot:v3.5.10`) as ns2; and three unbound resolvers whose **only trust anchor is the DS Arrel shows**, stubbed to ns2 alone, ns1 alone, and ns2 with a wrong DS. With `MODE=tunnel`, a second internal Docker network stands in for the tailnet: ns2 must copy the zone from ns1's address on it, only ns2 may be in the zone, and the resolver stubbed to ns1 alone shows the hidden primary still serves validly. It checks that: ns2 transfers over TSIG; transfers to anyone else and recursion are refused; both resolvers validate the TXT, TLSA, CNAME and an NSEC-signed NXDOMAIN (AD flag); the wrong DS gives SERVFAIL; a new record reaches ns2 by NOTIFY + IXFR within seconds and validates; Arrel's own checks pass; the key backup downloads.

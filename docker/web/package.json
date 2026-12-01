@@ -1,6 +1,6 @@
 {
   "name": "arrel",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Hold your Handshake names' DNSSEC key on your Umbrel and serve their zones with Knot DNS",
   "main": "server.js",
