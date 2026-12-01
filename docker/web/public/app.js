@@ -189,17 +189,6 @@ function renderOverview() {
     ${banners.join('')}
     <div class="site-grid">${cards}
       <a class="site-card add-card" href="#/add">${icon('plus')}<span>Add a name</span></a>
-    </div>
-    <div class="card">
-      <h2>Moving a name to Arrel</h2>
-      <p class="lead">From any DNS host, without downtime: if the name is signed there, Arrel's DS goes on chain next to the old one first, and the old one leaves later.</p>
-      <ol class="plain">
-        <li>Add the name here and <strong>import its records</strong> from your current nameserver. Compare them record by record.</li>
-        <li>Set up <a href="#/ns2">ns2 on a public server</a> and run the name's checks until ns1 and ns2 pass.</li>
-        <li><strong>First update in your Handshake wallet</strong> (Bob Wallet, for example): the GLUE4 records (ns1 and ns2, or ns2 alone with Tailscale), your DS, and the old host's DS kept, if it has one. The name's page lists exactly these.</li>
-        <li>Wait at least a day (the old records' TTLs and the chain's), then a <strong>second update</strong> removes the old DS. Keep the zone at your old host until then.</li>
-        <li>Point other apps that check your records, like Castell's DNS server setting, at ns2's public IP instead of the old nameserver.</li>
-      </ol>
     </div>`);
 }
 
