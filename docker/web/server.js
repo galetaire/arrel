@@ -235,7 +235,7 @@ route('PUT', /^\/api\/settings$/, async ({body}) => state.withLock(async () => {
     dig.parseServer(resolver);
     dig.parseServer(importServer);
   } catch (e) {
-    throw new UserError('Servers are written as host or host:port, like a.ns.yeil.org or host.docker.internal:5300.');
+    throw new UserError('Servers are written as host or host:port, like ns1.example.com or host.docker.internal:5300.');
   }
   const primaryPort = Number(body.primaryPort ?? current.settings.primaryPort);
   if (!Number.isInteger(primaryPort) || primaryPort < 1 || primaryPort > 65535) throw new UserError('The port must be from 1 to 65535.');

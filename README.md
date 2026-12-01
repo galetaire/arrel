@@ -14,7 +14,7 @@ For each name, Arrel:
 
 - creates its zone (SOA, NS for ns1/ns2 and their addresses) and its **key** (Knot DNS, ECDSA P-256, algorithm 13);
 - lets you **add, edit and remove records**: A, AAAA, CNAME, TXT, TLSA, MX, CAA, SRV, validated, with long TXT values split into 255-byte strings for you. Every change is checked by Knot (`kzonecheck`) before it replaces the zone, then signed;
-- **imports** the records from your current DNS host (Yeil's `a.ns.yeil.org` by default): a zone transfer if allowed, otherwise it asks for every type at the names Handshake sites and the sibling apps use (`@`, `www`, `*`, `_443._tcp`, `_idmanager`, `_nostr`, Clau's `<prefix>._auth`, …) and any you add. Then **compares** them record by record;
+- **imports** the records from your current DNS host (`a.ns.yeil.org` by default; any nameserver works): a zone transfer if allowed, otherwise it asks for every type at the names Handshake sites and the sibling apps use (`@`, `www`, `*`, `_443._tcp`, `_idmanager`, `_nostr`, Clau's `<prefix>._auth`, …) and any you add. Then **compares** them record by record;
 - shows the **DS and DNSKEY**, and a **key backup** download;
 - shows the exact **on-chain records for Bob Wallet** (GLUE4 for ns1 and ns2, DS), also as hsd JSON, and during a move the first update that keeps the old DS;
 - generates the **ns2 kit**: `docker-compose.yml` + `knot.conf` for a Knot secondary on a VPS, with the TSIG key and step-by-step instructions;
@@ -90,13 +90,15 @@ Why a passkey waits: it can sign in as you, and the page that makes passkeys is 
 
 `test/e2e/clau.sh` runs both real images with their Umbrel container names: pairing, `_idmanager` live and signed, a passkey from Clau's public port held until approved, then served signed, and Clau's code refused for `www`.
 
-## Moving a name from Yeil without downtime
+## Moving a name to Arrel without downtime
 
-1. Add the name in Arrel and **import** its records from `a.ns.yeil.org`. **Compare** them: every line should say *Same*.
+From any DNS host. If the name is signed there, Arrel's DS joins the old one on chain first, and the old one leaves later.
+
+1. Add the name in Arrel and **import** its records from your current nameserver. **Compare** them: every line should say *Same*.
 2. Set up **ns2** (Public server page) and run the name's checks until ns1 and ns2 pass.
-3. **First update in Bob Wallet**, the one the name's page lists under *First update*: GLUE4 for ns1 and ns2 (ns2 alone with Tailscale), your DS, and **Yeil's DS kept** (replacing Yeil's NS records). Resolvers that still have Yeil's NS cached keep validating against Yeil's DS; new lookups go to ns1/ns2 and validate against yours. Run the checks to have Arrel read Yeil's DS from the chain first.
-4. Wait at least a day (the old records' TTLs and the chain's), then a **second update** removes Yeil's DS. Keep the zone at Yeil until then.
-5. In Castell, set the DNS server to ns1 (or ns2) instead of `a.ns.yeil.org`.
+3. **First update in your Handshake wallet** (Bob Wallet, for example), the one the name's page lists under *First update*: GLUE4 for ns1 and ns2 (ns2 alone with Tailscale), your DS, and **the old host's DS kept**, if it has one (replacing its NS records). Resolvers that still have the old NS cached keep validating against the old DS; new lookups go to ns1/ns2 and validate against yours. Run the checks to have Arrel read the old DS from the chain first.
+4. Wait at least a day (the old records' TTLs and the chain's), then a **second update** removes the old DS. Keep the zone at your old host until then.
+5. Point apps that check your records (Castell's DNS server, for example) at ns2's public IP instead of the old nameserver.
 
 Bob replaces all of a name's records with what you enter: keep any other on-chain records (like a TXT) you have there.
 

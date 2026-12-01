@@ -4,7 +4,7 @@ name: Arrel
 tagline: Hold your Handshake names' DNSSEC key yourself
 icon: https://raw.githubusercontent.com/galetaire/arrel/main/arrel-dns/arrel.svg
 category: networking
-version: "0.2.2"
+version: "0.2.3"
 port: 4753
 description: >-
   Arrel keeps the DNS zones of your Handshake (HNS) names on your own Umbrel
@@ -43,6 +43,10 @@ repo: https://github.com/galetaire/arrel
 support: https://github.com/galetaire/arrel/issues
 gallery: []
 releaseNotes: >-
+  The overview's guide to moving a name now fits any DNS host, not only
+  Yeil.
+
+
   With the Tailscale tunnel, the "ns1 is a hidden primary" check is now shown
   as a grey note instead of an orange warning: it is how the setup is meant to
   work, not something to fix.
